@@ -2911,3 +2911,11 @@ items:
         - plan/phase:remediation-03
         - plan/slug:oidc-eddsa-audience-tokens
       text: 'Agent-authored report data. The README reachability check found 14 docs/mf-standards/plan/plan-summary-*.md files unreachable from README.md, carrying 77 dangling relative links in total. None were touched by this phase''s diff; all six docs the phase changed are reachable with no dangling links. Pre-existing; recommend either linking or removing these summary docs. Report: .flow/reports/oidc-eddsa-audience-tokens/phase-06/readme-reachability-20261113T1930Z-g7h8.yaml'
+    - title: Fix misleading nonce/token-endpoint docs
+      id: OKCp
+      date: "2026-11-21"
+      tags:
+        - type:documentation
+        - priority:medium
+        - effort:small
+      text: 'Docs written in the oidc-eddsa-audience-tokens plan (docs/consumer-upgrade-notes.md and docs/oidc-troubleshooting.md, possibly README.md) say an MFManager "token endpoint" must echo the nonce. MFManager has no authorization or token endpoint and documents none as a non-goal; its owner login is an open/callback handoff verified by Verifier.Verify, which does not check nonce. OAuth.Exchange (which does) only applies to a standard authorization-code provider. Reword: the nonce requirement applies to authorization-code OIDC providers only, and say a managed app using the MFManager handoff should use Verifier.Verify via NewVerifierWithOptions(WithOIDC...).'
