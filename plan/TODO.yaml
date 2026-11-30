@@ -128,6 +128,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 4
+          slug: reword-session-and-cookie-contract
+          title: Reword Session And Cookie Contract Language
+          path: phase-05-security-parity-and-docs/004-reword-session-and-cookie-contract.md
+          done: false
+          tier: sonnet-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 6
       slug: doc-updates
       title: Documentation Updates
