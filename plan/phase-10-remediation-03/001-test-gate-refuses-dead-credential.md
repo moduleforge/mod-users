@@ -21,3 +21,7 @@ This task remediates finding 81oW, which reports that the party gate has no test
 ## References
 
 - Finding 81oW in this plan's `plan/findings.yaml` (file `api/internal/integration/definer_liveness_integration_test.go`).
+
+## Status
+
+Outcome: succeeded (2026-11-30). Added subtest "gate refuses a revoked or expired credential" to TestDefinerLiveness_RestrictedAppRole in api/internal/integration/definer_liveness_integration_test.go, using subtest-only credentials shown live first. Integration suites (ephemeral postgres:16), make lint and make test passed. The predicate-removal check was done by reasoning against the credential branch of owning_party_gate (revoked_at IS NULL, expires_at > now()).
