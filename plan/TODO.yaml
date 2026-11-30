@@ -23,11 +23,13 @@ phases:
           slug: definer-liveness-and-gate
           title: Definer Liveness And Party Gate Entry Points
           path: phase-02-schema-and-liveness/002-definer-liveness-and-gate.md
-          done: false
+          done: true
           tier: opus-med
+          digest: session_liveness and owning_party_gate became the only SECURITY DEFINER functions (search_path pinned, comments on why and what they reveal). Liveness now ends a delegated child whose parent is revoked or expired. access_row_permitted and all helpers stay INVOKER because the gate's DEFINER core covers them. Added a Go unit test mapping parent_session_ended to 401 users.session_revoked, and a restricted login-role integration test. AGENTS.md and docs/architecture.md now name the two DEFINER functions. All integration suites, make test and make lint pass.
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-02-002
+            commit:
+                - ccd2a222
             merge: null
     - number: 3
       slug: auth-host-server

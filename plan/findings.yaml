@@ -9,4 +9,13 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: Decide whether the origin CHECK should also permit http for *.localhost hostnames (contract doc may describe http://<name>.localhost origins for local runs).
+    - title: Gate oracle over session ids
+      id: 4S9g
+      date: "2026-11-30"
+      tags:
+        - type:security
+        - plan/phase:schema-and-liveness
+        - priority:unspecified
+        - effort:unspecified
+      text: 'mod_users.owning_party_gate (model/migrations/sql/0100_baseline.sql) is SECURITY DEFINER and, like every function, keeps the default EXECUTE to PUBLIC. It takes a BIGSERIAL session id, not the 128-bit session uuid, and session_meets_party_policy does not check that p_session_id''s principal holds p_profile_id. Any role with USAGE on mod_users can therefore enumerate session ids and learn, per session, whether it exists (under a restrictive party policy) and whether its factors and stored acr meet a chosen party''s credential_rule/min_acr. It reveals no session row or liveness, so the exposure is small, but it could be narrowed: fail closed in session_meets_party_policy when the session''s principal is not the holder of p_profile_id (impersonation sessions already satisfy this), and/or have composing hosts REVOKE EXECUTE FROM PUBLIC on the DEFINER functions and grant it to app roles explicitly (docs/architecture.md database-role section).'
 closed: []
