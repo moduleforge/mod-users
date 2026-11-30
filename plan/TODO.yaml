@@ -206,6 +206,7 @@ phases:
           path: phase-08-remediation-01/002-harden-delegated-child-schema.md
           done: false
           tier: opus-med
+          digest: 'Hardened the delegated child schema: invariant 6 refuses a revoked or expired parent and a child acr above the parent acr; CreateDelegatedSession revokes an expired child of the same (parent, app) before inserting; expired added to revoke_reason CHECK; RevokeDelegatedChildren added; live-child reads hide children of dead parents; CopySessionFactors copies only from the child''s parent. Integration, lint and unit suites pass. Addresses findings zVQt, FVzZ, PXcj.'
           findings:
             - zVQt
             - FVzZ
