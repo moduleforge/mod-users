@@ -50,6 +50,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 3
+          slug: audience-gates-and-dynamic-cors
+          title: Audience Gates, Client-Credentials Gate And Dynamic CORS
+          path: phase-03-auth-host-server/003-audience-gates-and-dynamic-cors.md
+          done: false
+          tier: opus-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 4
       slug: users-gui-host-client
       title: Users GUI Host Client
