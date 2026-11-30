@@ -224,7 +224,7 @@ func (s *SessionService) RequestLoginCode(ctx context.Context, email string) err
 //
 // Errors: ErrRefreshReuse (after revoking the whole session with reason
 // refresh_reuse, committed) when the token was already used; ErrSessionRevoked
-// for an unknown or expired token or a session that is no longer live (a
+// for an unknown or expired token or a session that is not live (a
 // delegated child whose parent is revoked or expired included); the
 // profile's unavailability (ProfileUnavailable, ErrAppLoginNotGranted), in
 // which case the rotation is rolled back and the token stays usable.
@@ -347,7 +347,7 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 //
 // Errors: ErrInvalidCredentials for an unknown, expired or spent code, or a
 // missing, malformed or wrong verifier (indistinguishable); ErrSessionRevoked
-// when the session, or a delegated child's parent, is no longer live.
+// when the session, or a delegated child's parent, is not live.
 func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier string) (TokenResponse, error) {
 	if verifier == "" {
 		return TokenResponse{}, ErrInvalidCredentials
