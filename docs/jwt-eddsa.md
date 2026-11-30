@@ -25,7 +25,7 @@ There are no `email`, `roles`, impersonation-subject or anonymity claims.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `JWT_SIGNING_KEY` | unset | Ed25519 private key, PKCS#8 PEM. When unset, a key is generated on first boot and persisted in `mod_users.auth_signing_keys` (see "Persisted signing key") |
+| `JWT_SIGNING_KEY` | unset | Ed25519 private key, PKCS#8 PEM. When unset, a key is generated on first boot and persisted in `mod_users.auth_signing_keys` (see "Persisted signing key"); a client app (`AUTH_HOST_URL` set) generates none and verifies with `JWT_VERIFY_PUBLIC_KEYS` alone |
 | `JWT_SIGNING_KID` | unset | Optional key id placed in the JWT `kid` header. Max 128 bytes of printable ASCII, no whitespace. Recommended so rotation works |
 | `JWT_VERIFY_PUBLIC_KEYS` | unset | Additional public keys accepted for verification: either one PKIX PEM public key (matches tokens with no `kid` header) or a JSON object mapping `kid` to PKIX PEM (at most 32 keys). Used for rotation and for verify-only services |
 | `JWT_SECRET` | unset | Optional explicit HMAC key for the OAuth `state` parameter of the OIDC flow only; when unset, that key is derived from the signing key (see "Derived OAuth state key"). It signs nothing else and is never accepted as an access-token verification key |

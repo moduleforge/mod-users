@@ -2033,6 +2033,73 @@ paths:
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 
+  /v1/auth/host:
+    get:
+      summary: Discover the authorization host
+      description: |
+        Public discovery of the authorization host this deployment signs
+        users in against. A deployment that is its own host answers
+        `{"mode": "local"}`: the client shows its own login form. A client
+        app (a managed app that delegates sign-in to a host) answers
+        `{"mode": "remote", ...}` with the host's API base URL, the URL of the
+        host's authorize page and this app's own `client_id` (its slug), and
+        mounts no other `/v1/auth` route, so every sign-in, token, handoff,
+        provider and OIDC route answers 404 there. A client app also mounts no
+        `/v1/session` or `/v1/impersonations` route, no `/v1/bootstrap` or
+        `/v1/oidc-config` route, and from `/v1/me` only `GET /v1/me`,
+        `GET /v1/me/identifiers` and `GET /v1/me/credentials`. The answer is
+        never cached (`Cache-Control: no-store`). A client app is exempt from
+        the OIDC-onboarding gate, so it never answers 503 here.
+      tags: [Auth]
+      security: []
+      operationId: getAuthHost
+      responses:
+        "200":
+          description: The authorization host this deployment uses.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [mode]
+                    properties:
+                      mode:
+                        type: string
+                        enum: [local]
+                  - type: object
+                    required: [mode, api_base_url, authorize_url, client_id]
+                    properties:
+                      mode:
+                        type: string
+                        enum: [remote]
+                      api_base_url:
+                        type: string
+                        format: uri
+                        description: |
+                          Origin of the authorization host's API, the base of
+                          every session call the client app's SPA makes.
+                        example: https://host.example.com
+                      authorize_url:
+                        type: string
+                        format: uri
+                        description: |
+                          The host GUI's authorize page. Its origin equals
+                          `api_base_url`'s, because the host serves its GUI
+                          and API from one origin.
+                        example: https://host.example.com/auth/authorize
+                      client_id:
+                        type: string
+                        description: This app's own slug, as the host knows it.
+                        example: app-todo
+        "503":
+          $ref: "#/components/responses/OIDCNotConfirmed"
+
   /v1/auth/oidc/{provider}/start:
     get:
       summary: Begin the OIDC sign-in authorization-code flow

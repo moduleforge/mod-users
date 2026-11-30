@@ -52,3 +52,12 @@ architectural_impact: true
 - After config and validation.
 - After discovery.
 - After registrar gating and its tests.
+
+## Status
+
+- Outcome: succeeded (2026-11-30).
+- Validation: `make build.api`, `make test` and `make lint` pass; `AUTH_HOST_URL` is read only in `api/internal/config`; `GET /v1/auth/host` is in `api/openapi.yaml` with `security: []`. The integration suites (`internal/authz`, `internal/config`, `internal/integration`) pass against an ephemeral postgres:16 container. A generated composition root (app-mftodo's manifest regenerated against this worktree) compiles with the new constructor arguments and unchanged registrar calls.
+- Contract points followed: one setting serves GUI and API (no second origin setting), authorize URL is `<AUTH_HOST_URL>/auth/authorize`, `GET /v1/auth/providers` is not kept in remote mode, a client app accepts only its own audience.
+- Remote-mode route table: `/v1/auth` mounts only `GET /host`; `/v1/session` and `/v1/impersonations` mount nothing; `/v1/me` mounts `GET /`, `GET /identifiers`, `GET /credentials` (no session-table read, no write) and unmounts every write, `GET /profiles` (reads the session row and its factors) and `GET`/`DELETE /sessions*`; `/v1/oidc-config` and `/v1/bootstrap` mount nothing (no read-only status route is kept); principals, parties and profiles are unchanged.
+- Signing key: `LocalAuthConfig.VerifyOnly` is set by `Load` in remote mode when no `JWT_SIGNING_KEY` is given; no key is bootstrapped, `NewSigner` returns a nil signer (the session service already refuses to issue without one), `NewLocalVerifier` uses `JWT_VERIFY_PUBLIC_KEYS` alone, `NewOAuth` builds no state signer.
+- Affected files: `api/internal/config/auth_host.go`, `api/internal/config/config.go`, `api/internal/auth/{signer,jwt,oauth,require_confirmed}.go`, `api/internal/handlers/auth/{host,routes,handler}.go`, `api/internal/handlers/{session,me}/handler.go`, `api/internal/handlers/{impersonation,oidc_config,oidcconfig_routes,bootstrap}.go`, `api/handlers/{handlers,onboarding_boot}.go`, `api/handlers/authhandlers/authhandlers.go`, `api/auth/auth.go`, `api/config/config.go`, `api/cmd/server/main.go`, `moduleforge.module.yaml`, `api/openapi.yaml`, `.env.example`, plus tests and the durable docs that described the changed behavior.
