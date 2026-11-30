@@ -1,6 +1,7 @@
 // Package session provides the HTTP handlers of the /v1/session route group:
 // the caller's own session, profile switch, fork (a refresh lineage for a new
-// tab), step-up and logout. Every route requires an authenticated session
+// tab), step-up, logout, and authorize (delegating the caller's host session
+// to a registered client app). Every route requires an authenticated session
 // (mount the group behind auth.NewRequireAuth).
 package session
 
@@ -60,6 +61,7 @@ func RegisterSessionRoutes(r chi.Router, h *SessionHandler, stepUp StepUpStarter
 	r.Post("/step-up/email-code/request", h.StepUpEmailCodeRequest)
 	r.Post("/step-up/email-code/verify", h.StepUpEmailCodeVerify)
 	r.Post("/logout", h.Logout)
+	r.Post("/authorize", h.Authorize)
 	if stepUp != nil {
 		r.Post("/step-up/oidc/{provider}/start", stepUp.StepUpStart)
 	}

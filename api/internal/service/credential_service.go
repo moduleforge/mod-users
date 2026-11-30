@@ -742,6 +742,26 @@ func (s *CredentialService) revokeLoaded(ctx context.Context, tx pgx.Tx, q users
 			return err
 		}
 	}
+	// The cascade: the delegated children of every revoked host session end
+	// with parent_revoked. A child holds copies of its parent's factors, so it
+	// is normally revoked above already; this covers any child that is not.
+	for _, sess := range sessions {
+		if sess.ParentSessionID.Valid {
+			continue
+		}
+		children, err := q.RevokeDelegatedChildren(ctx, usersdb.RevokeDelegatedChildrenParams{
+			ParentSessionID: pgtype.Int8{Int64: sess.ID, Valid: true},
+			RevokeReason:    pgtype.Text{String: SessionRevokeParentRevoked, Valid: true},
+		})
+		if err != nil {
+			return fmt.Errorf("credentials: end delegated sessions: %w", err)
+		}
+		for _, child := range children {
+			if err := observeInTx(ctx, s.obs, tx, opRevoke, resourceSession, child.PrincipalID, nil, sessionAudit(child)); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

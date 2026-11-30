@@ -146,6 +146,11 @@ const (
 	DefaultImpersonationTTL      = 30 * time.Minute
 	DefaultImpersonationMax      = 60 * time.Minute
 	DefaultSelfServiceMaxAuthAge = 10 * time.Minute
+	// DefaultAuthorizeRateLimit is how many POST /v1/session/authorize calls
+	// one host session may make per minute (AUTH_AUTHORIZE_RATE_LIMIT unset).
+	// Opening an app costs one call, or two on the host-cookie confirmation
+	// path, so the default admits ordinary use and refuses scripted spam.
+	DefaultAuthorizeRateLimit = 30
 	// DefaultAudience is the "aud" an access token carries when its session
 	// has no app (AUTH_DEFAULT_AUDIENCE unset).
 	DefaultAudience = "mod-users"
@@ -222,6 +227,12 @@ type AuthConfig struct {
 	// carry (AUTH_ACCEPTED_AUDIENCES, comma-separated). Empty means the
 	// default audience plus the slug of any registered app.
 	AcceptedAudiences []string
+
+	// AuthorizeRateLimit is how many POST /v1/session/authorize calls one
+	// host session may make in a one-minute window
+	// (AUTH_AUTHORIZE_RATE_LIMIT, default DefaultAuthorizeRateLimit; a
+	// positive integer). Every call counts, refused ones included.
+	AuthorizeRateLimit int
 
 	// remote is the authorization host this deployment delegates sign-in to
 	// (AUTH_HOST_URL), nil when the deployment is its own host. Read it only
@@ -427,6 +438,16 @@ func Load() (*Config, error) {
 		cookiePath = ""
 	}
 
+	authorizeRateLimit := DefaultAuthorizeRateLimit
+	if v := strings.TrimSpace(os.Getenv("AUTH_AUTHORIZE_RATE_LIMIT")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			parseErrors = append(parseErrors, "AUTH_AUTHORIZE_RATE_LIMIT: must be a positive integer")
+		} else {
+			authorizeRateLimit = n
+		}
+	}
+
 	defaultAudience := strings.TrimSpace(getEnv("AUTH_DEFAULT_AUDIENCE", DefaultAudience))
 	remoteHost, hostProblems := loadRemoteHost(os.Getenv("AUTH_HOST_URL"), mode, defaultAudience)
 	parseErrors = append(parseErrors, hostProblems...)
@@ -453,6 +474,7 @@ func Load() (*Config, error) {
 			SelfServiceMaxAuthAge:  authLifetimes.SelfServiceMaxAuthAge,
 			DefaultAudience:        defaultAudience,
 			AcceptedAudiences:      parseList(os.Getenv("AUTH_ACCEPTED_AUDIENCES")),
+			AuthorizeRateLimit:     authorizeRateLimit,
 			remote:                 remoteHost,
 		},
 		Providers: registry,

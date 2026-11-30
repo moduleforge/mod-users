@@ -21,7 +21,7 @@ var sessionRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/"}, {http.MethodPost, "/switch"}, {http.MethodPost, "/fork"},
 	{http.MethodPost, "/step-up/password"}, {http.MethodPost, "/step-up/email-code/request"},
 	{http.MethodPost, "/step-up/email-code/verify"}, {http.MethodPost, "/logout"},
-	{http.MethodPost, "/step-up/oidc/google/start"},
+	{http.MethodPost, "/step-up/oidc/google/start"}, {http.MethodPost, "/authorize"},
 }
 
 // A client app mounts no /v1/session route: every session operation is

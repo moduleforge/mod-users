@@ -293,6 +293,43 @@ func TestRevokeInTx(t *testing.T) {
 		}
 	})
 
+	t.Run("the delegated children of a revoked host session end with parent_revoked", func(t *testing.T) {
+		t.Parallel()
+		var cascaded []int64
+		q := &fakeUsersQ{
+			getCredentialByID: func(id int64) (usersdb.Credential, error) { return credRow(id, 5, KindSSHKey), nil },
+			revokeCredential: func(a usersdb.RevokeCredentialParams) (usersdb.Credential, error) {
+				return credRow(a.ID, 5, KindSSHKey), nil
+			},
+			revokeSessions: func(int64) ([]usersdb.Session, error) {
+				return []usersdb.Session{
+					{ID: 1, Uuid: uuid.New(), PrincipalID: 5},
+					{ID: 2, Uuid: uuid.New(), PrincipalID: 5, ParentSessionID: pgtype.Int8{Int64: 1, Valid: true}},
+				}, nil
+			},
+			revokeDelegated: func(a usersdb.RevokeDelegatedChildrenParams) ([]usersdb.Session, error) {
+				if a.RevokeReason.String != SessionRevokeParentRevoked {
+					t.Errorf("cascade reason = %q, want parent_revoked", a.RevokeReason.String)
+				}
+				cascaded = append(cascaded, a.ParentSessionID.Int64)
+				return []usersdb.Session{{ID: 3, Uuid: uuid.New(), PrincipalID: 5, ParentSessionID: a.ParentSessionID}}, nil
+			},
+		}
+		rec := &recordingObserver{}
+		s := newTestCredentialService(q, nil, nil, rec)
+		if err := s.RevokeInTx(actorCtx(77), nil, 8, RevokeReasonAdmin); err != nil {
+			t.Fatalf("RevokeInTx: %v", err)
+		}
+		// Only the host session cascades; the child revoked directly does not.
+		if len(cascaded) != 1 || cascaded[0] != 1 {
+			t.Fatalf("cascaded from %v, want only the host session 1", cascaded)
+		}
+		// credential + two direct session revocations + one cascaded child.
+		if len(rec.seen) != 4 || rec.seen[3].Op != "revoke" || rec.seen[3].Resource != "session" {
+			t.Fatalf("observations = %+v", rec.seen)
+		}
+	})
+
 	t.Run("already revoked is a no-op", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now()
