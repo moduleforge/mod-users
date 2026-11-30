@@ -220,7 +220,7 @@ phases:
           slug: allow-localhost-subdomain-origins
           title: Permit Http Origins For Localhost Subdomains In Client Origin Check
           path: phase-08-remediation-01/003-allow-localhost-subdomain-origins.md
-          done: false
+          done: true
           tier: sonnet-med
           digest: The http origin CHECK now accepts localhost, 127.0.0.1 and anchored *.localhost subdomains with an optional port. Comments and generated sqlc output state the rule, and the test covers it. Suite and lint are green.
           findings:
