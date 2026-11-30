@@ -43,11 +43,15 @@ phases:
           slug: host-config-discovery-remote-mounting
           title: Host Config, Discovery And Remote-Host Route Mounting
           path: phase-03-auth-host-server/001-host-config-discovery-remote-mounting.md
-          done: false
+          done: true
           tier: sonnet-high
+          digest: Host config (AUTH_HOST_URL, RemoteHost accessor), verify-only remote mode, GET /v1/auth/host, remote-mode route suppression, setup-token no-op. make build.api, make test, make lint and integration suites passed. Finding VJ5p filed for principals/parties/profiles writes against mod_users.
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-03-001
+            commit:
+                - 84c6eaaf49d909b5a4a784cf511972784780d06c
+                - 1623d5ea081b080cbc78b692bdeb7caa74575ab3
+                - db052a25e65eede6c9a4365ccf705a7fa136da8c
             merge: null
         - number: 2
           slug: delegation-authorize-and-redemption
