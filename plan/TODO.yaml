@@ -84,6 +84,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: authorize-and-callback-pages
+          title: Authorize And Callback Pages And Route Helper
+          path: phase-04-users-gui-host-client/002-authorize-and-callback-pages.md
+          done: false
+          tier: sonnet-high
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 5
       slug: security-parity-and-docs
       title: Security Tests, Mode Parity And Docs
