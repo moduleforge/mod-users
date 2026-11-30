@@ -29,7 +29,17 @@ phases:
     - number: 3
       slug: auth-host-server
       title: Auth Host Server
-      tasks: []
+      tasks:
+        - number: 1
+          slug: host-config-discovery-remote-mounting
+          title: Host Config, Discovery And Remote-Host Route Mounting
+          path: phase-03-auth-host-server/001-host-config-discovery-remote-mounting.md
+          done: false
+          tier: sonnet-high
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 4
       slug: users-gui-host-client
       title: Users GUI Host Client
