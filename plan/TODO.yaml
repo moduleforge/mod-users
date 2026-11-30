@@ -47,7 +47,7 @@ phases:
           tier: sonnet-high
           digest: Host config (AUTH_HOST_URL, RemoteHost accessor), verify-only remote mode, GET /v1/auth/host, remote-mode route suppression, setup-token no-op. make build.api, make test, make lint and integration suites passed. Finding VJ5p filed for principals/parties/profiles writes against mod_users.
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-03-001
             commit: []
             merge: null
         - number: 2
