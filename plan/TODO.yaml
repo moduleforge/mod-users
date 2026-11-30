@@ -1,0 +1,8 @@
+slug: managed-login-auth-host
+version: 1
+title: ""
+phases:
+    - number: 2
+      slug: schema-and-liveness
+      title: Baseline Schema And Definer Liveness
+      tasks: []
