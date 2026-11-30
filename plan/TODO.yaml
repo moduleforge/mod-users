@@ -204,15 +204,17 @@ phases:
           slug: harden-delegated-child-schema
           title: Harden Delegated Child Session Invariants And Queries
           path: phase-08-remediation-01/002-harden-delegated-child-schema.md
-          done: false
+          done: true
           tier: opus-med
+          digest: 'Hardened the delegated child schema: invariant 6 refuses a revoked or expired parent and a child acr above the parent acr; CreateDelegatedSession revokes an expired child of the same (parent, app) before inserting; expired added to revoke_reason CHECK; RevokeDelegatedChildren added; live-child reads hide children of dead parents; CopySessionFactors copies only from the child''s parent. Integration, lint and unit suites pass. Addresses findings zVQt, FVzZ, PXcj.'
           findings:
             - zVQt
             - FVzZ
             - PXcj
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-08-002
+            commit:
+                - 72268a2b
             merge: null
         - number: 3
           slug: allow-localhost-subdomain-origins
