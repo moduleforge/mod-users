@@ -4,6 +4,6 @@ plans:
       status: working
       dependencies:
         /Users/zane/playground/moduleforge/docs-mf-standards:
-            phase: docs
-            task: auth-host design doc
-            note: Cross-repo auth-host contract is authored in docs-mf-standards before mod-users implements it.
+            phase: 1 (auth-host-contract-docs)
+            task: all
+            note: Auth-host contract docs merged and the docs/mf-standards submodule bumped before mod-users phase 2 starts.
