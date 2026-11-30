@@ -18,7 +18,7 @@ phases:
             branch: plan/managed-login-auth-host-02-001
             commit:
                 - 83ec338f
-            merge: null
+            merge: 782b03e1a0235dc40c71824c2f10e610c0d2c360
         - number: 2
           slug: definer-liveness-and-gate
           title: Definer Liveness And Party Gate Entry Points
