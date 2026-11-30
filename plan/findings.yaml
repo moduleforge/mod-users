@@ -196,30 +196,11 @@ items:
         confidence: medium
         concerns: security
         description:
-          app_client_origins_origin_format accepts `http://localhost[:port]` and
-          `http://127.0.0.1[:port]` in every deployment, not only local runs. The
-          registered origins build the authorize redirect target and drive the
-          host's CORS allow-list (AppClientOriginExists matches any app's origin).
-          If a production app registers a loopback http origin, any process or page
-          served on that loopback port of a user's machine can start an authorize
-          flow with its own PKCE verifier and receive a code for a child session of
-          the signed-in user, and is CORS-allowed by the host; PKCE does not help
-          because the attacker owns the verifier. Separately, the CHECK does not
-          permit http for `*.localhost` hostnames, which the auth-host contract uses
-          for local runs (docs/mf-standards/architecture/auth-host-design.md); that
-          is stricter, not weaker, and is tracked as the open ambiguity ro6k. The
-          https branch is whole-string anchored and refuses paths, wildcards,
-          trailing slashes, uppercase and embedded newlines (covered by
-          TestDelegationSchema_OriginCheck).
+          app_client_origins_origin_format accepts http://localhost[:port] and http://127.0.0.1[:port] in every deployment, not only local runs. The registered origins build the authorize redirect target and drive the host's CORS allow-list. If a production app registers a loopback http origin, any process or page served on that loopback port of a user's machine can start an authorize flow with its own PKCE verifier and receive a code for a child session of the signed-in user, and is CORS-allowed by the host. The *.localhost half is tracked and fixed with ro6k and HAqf.
         recommendation:
-          Keep the schema CHECK as the shape guard, and refuse http loopback origins
-          at the registration service unless the host runs in a local/dev mode (a
-          config flag), so production registrations are https-only. If ro6k is
-          resolved toward permitting local `*.localhost` origins, use an anchored
-          label pattern such as
-          `^http://(([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*localhost|127\.0\.0\.1)(:[0-9]{1,5})?$`
-          and add `http://localhost.evil.com` and `http://evil.com.localhost.example`
-          style negatives to the test.
+          Keep the schema CHECK as the shape guard and refuse http loopback origins at the registration service unless the host runs in a local mode, so production registrations are https-only.
+
+        Open question (quoted data): How should production deployments refuse http loopback client origins when the plan allows no run-mode setting beyond AUTH_HOST_URL? Options (quoted): (1) the client-origin registry service refuses http origins unless the host's own public origin is itself http on localhost, *.localhost or 127.0.0.1; (2) add an explicit local/dev config flag; (3) accept and document the residual. Recommended: option 1. Feeds phase-03-auth-host-server/002-delegation-authorize-and-redemption.md and 003-audience-gates-and-dynamic-cors.md.
     - title: The header states session_liveness and ownin…
       id: jk5G
       date: "2026-11-30"
