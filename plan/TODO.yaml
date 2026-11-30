@@ -45,6 +45,7 @@ phases:
           path: phase-03-auth-host-server/001-host-config-discovery-remote-mounting.md
           done: false
           tier: sonnet-high
+          digest: Host config (AUTH_HOST_URL, RemoteHost accessor), verify-only remote mode, GET /v1/auth/host, remote-mode route suppression, setup-token no-op. make build.api, make test, make lint and integration suites passed. Finding VJ5p filed for principals/parties/profiles writes against mod_users.
           git:
             branch: null
             commit: []
