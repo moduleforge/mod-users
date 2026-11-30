@@ -1126,8 +1126,9 @@ CREATE TRIGGER host_session_cookies_validate
 -- app_client_origins: the registered browser origins of a client app, written
 -- by the host only (an app's role cannot write mod_users). Each origin is a
 -- bare lowercase scheme://host[:port]: no path, query, fragment, trailing slash
--- or wildcard, and https unless the host is localhost or 127.0.0.1 (local
--- development). The registered origins build the authorize redirect target and
+-- or wildcard. http is permitted only for localhost, 127.0.0.1 and their
+-- subdomains under .localhost (local development); https is required for every
+-- other host. The registered origins build the authorize redirect target and
 -- drive the host's CORS allow-list; an app with none registered cannot be
 -- authorized into. It is empty in singleton mode.
 CREATE TABLE mod_users.app_client_origins (
@@ -1138,7 +1139,7 @@ CREATE TABLE mod_users.app_client_origins (
   CONSTRAINT app_client_origins_app_origin_uq UNIQUE (app_id, origin),
   CONSTRAINT app_client_origins_origin_format CHECK (
     origin ~ '^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$'
-    OR origin ~ '^http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$'
+    OR origin ~ '^http://(([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*localhost|127\.0\.0\.1)(:[0-9]{1,5})?$'
   )
 );
 
