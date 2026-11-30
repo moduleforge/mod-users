@@ -189,6 +189,7 @@ phases:
           path: phase-08-remediation-01/001-narrow-definer-gate-oracle.md
           done: false
           tier: opus-med
+          digest: Revoked PUBLIC EXECUTE on session_liveness and owning_party_gate in the baseline; session_meets_party_policy session branch fails closed unless the session principal holds p_profile_id. Integration, make test and make lint pass. Addresses findings 4S9g, Mq2B, jk5G, 6fPo.
           findings:
             - 4S9g
             - Mq2B
