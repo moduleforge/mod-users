@@ -299,6 +299,7 @@ provides:
         - expr:oauthOrchestrator.EnvNoOIDCAccounts()
         - service:operatorAdminChecker
         - queries:coredb
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # authHandler — local auth handler; serves /v1/auth/*.
     # smtp infra singleton satisfies the authhandlers.Sender interface.
@@ -316,6 +317,7 @@ provides:
         - service:oauthOrchestrator
         - infra:smtp                 # *email.SMTPSender — satisfies authhandlers.Sender
         - field:cfg.Server.GUIBaseURL
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # oidcHandler — OIDC sign-in start and callback (/v1/auth), plus the link
     # start (/v1/me) and the step-up start (/v1/session).
@@ -357,6 +359,7 @@ provides:
       args:
         - service:userService
         - service:profileService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # sessionHandler — /v1/session: current session, switch, fork, step-up, logout.
     - name: sessionHandler
@@ -364,6 +367,7 @@ provides:
       constructor: handlers.NewSessionHandler
       args:
         - service:sessionService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # impersonationHandler — /v1/impersonations: start, renew and end.
     - name: impersonationHandler
@@ -371,6 +375,7 @@ provides:
       constructor: handlers.NewImpersonationHandler
       args:
         - service:impersonationService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # principalsHandler — /v1/principals: list, read, disable and enable.
     - name: principalsHandler
@@ -446,6 +451,7 @@ provides:
         - service:oauthOrchestrator
         - infra:smtp
         - field:cfg.Server.GUIBaseURL
+        - expr:cfg.Auth.RemoteHost()
       register: authhandlers.RegisterRoutes
       register_args:
         - service:oidcHandler
@@ -469,6 +475,7 @@ provides:
         - expr:oauthOrchestrator.EnvNoOIDCAccounts()
         - service:operatorAdminChecker
         - queries:coredb
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
       register: handlers.RegisterOIDCConfigRoutes
       register_args:
         - service:providersHandler
@@ -564,6 +571,7 @@ provides:
       constructor: auth.RequireOIDCConfirmed
       args:
         - method:onboardingHandler.CurrentState
+        - expr:cfg.Auth.RemoteHost() # nil when this app is its own host; a client app passes through
 
     # resolveOrAnonymous is opt-in middleware: it behaves exactly like
     # requireAuth except a request presenting no Authorization header at all

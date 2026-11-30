@@ -20,7 +20,7 @@ import (
 func TestRegisterMeRoutes(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterMeRoutes(r, NewMeHandler(nil, nil))
+	RegisterMeRoutes(r, NewMeHandler(nil, nil, nil), nil)
 	var got []string
 	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		got = append(got, method+" "+route)
@@ -48,7 +48,7 @@ func TestRegisterMeRoutes(t *testing.T) {
 func TestRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCallers(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterMeRoutes(r, NewMeHandler(nil, nil)) // nil service: never reached
+	RegisterMeRoutes(r, NewMeHandler(nil, nil, nil), nil) // nil service: never reached
 	cases := []struct {
 		name string
 		id   *localauth.Identity

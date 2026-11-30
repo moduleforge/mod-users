@@ -92,6 +92,11 @@ type OIDCConfigDeps struct {
 	// treats the deployment as bootstrapped (the token then follows the
 	// OIDC state alone); production wiring always supplies it.
 	Platform PlatformSettingsReader
+	// Remote is the authorization host this deployment delegates sign-in to
+	// (config.AuthConfig.RemoteHost), nil when the deployment is its own
+	// host. A client app neither configures OIDC nor bootstraps: it mounts no
+	// onboarding or bootstrap route and mints no setup token.
+	Remote *config.RemoteHost
 }
 
 // OIDCConfigHandler groups the three endpoints (/status, /confirm,
@@ -190,6 +195,13 @@ func (h *OIDCConfigHandler) refreshBootstrapped(ctx context.Context) error {
 // h.mu.
 func (h *OIDCConfigHandler) tokenActiveLocked() bool {
 	return !h.bootstrapped || !h.cachedBoot.State.Confirmed()
+}
+
+// IsRemoteHost reports whether the deployment is a client app of a remote
+// authorization host, in which case it has no OIDC onboarding, no bootstrap
+// and no setup token.
+func (h *OIDCConfigHandler) IsRemoteHost() bool {
+	return h.deps.Remote != nil
 }
 
 // Bootstrapped reports the cached operator-party flag.
@@ -687,6 +699,11 @@ func (h *OIDCConfigHandler) Saved(w http.ResponseWriter, r *http.Request) {
 // When the token is not active the method idempotently ensures the DB
 // hash is cleared and returns "".
 func (h *OIDCConfigHandler) EnsureSetupToken(ctx context.Context) (string, error) {
+	if h.IsRemoteHost() {
+		// A client app has no setup token: it mints none, reads nothing and
+		// writes nothing.
+		return "", nil
+	}
 	if err := h.refreshBootstrapped(ctx); err != nil {
 		return "", err
 	}

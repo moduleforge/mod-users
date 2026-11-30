@@ -23,7 +23,7 @@ var (
 	_ func(*Authenticator) func(http.Handler) http.Handler                                    = NewRequireAuth
 	_ func(*Authenticator, *AnonymousActor) func(http.Handler) http.Handler                   = NewResolveOrAnonymous
 	_ func() func(http.Handler) http.Handler                                                  = NewRequireVerifiedEmail
-	_ func(func() config.BootState) func(http.Handler) http.Handler                           = RequireOIDCConfirmed
+	_ func(func() config.BootState, *config.RemoteHost) func(http.Handler) http.Handler       = RequireOIDCConfirmed
 	_ func(context.Context, *pgxpool.Pool) (*AnonymousActor, error)                           = NewAnonymousActor
 	_ func(context.Context) bool                                                              = IsAnonymousActor
 	_ func(context.Context, config.LocalAuthConfig) (*Verifier, error)                        = NewLocalVerifier

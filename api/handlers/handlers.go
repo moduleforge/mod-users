@@ -57,7 +57,9 @@ type (
 // configuration routes (see OIDCConfigDeps.AdminChecker's doc comment).
 // platform reads platform_settings so the setup token stays active while the
 // bootstrap is pending (decision U9); a nil platform treats the deployment as
-// bootstrapped.
+// bootstrapped. remote is the deployment's authorization host
+// (config.AuthConfig.RemoteHost), nil when the deployment is its own host; a
+// client app mounts no onboarding or bootstrap route and mints no setup token.
 //
 // Callers MUST call RefreshState on the returned handler before serving: its
 // cache starts unpopulated, and a handler whose cache was never populated
@@ -70,6 +72,7 @@ func NewOIDCConfigHandler(
 	envNoOIDCEnv bool,
 	adminChecker func(r *http.Request) (bool, error),
 	platform coredb.Querier,
+	remote *config.RemoteHost,
 ) *OIDCConfigHandler {
 	deps := inner.OIDCConfigDeps{
 		Queries:      queries,
@@ -78,6 +81,7 @@ func NewOIDCConfigHandler(
 		EnvNoOIDCEnv: envNoOIDCEnv,
 		TokenDisplay: tokenDisplay,
 		AdminChecker: adminChecker,
+		Remote:       remote,
 	}
 	if platform != nil {
 		deps.Platform = platform
@@ -140,9 +144,11 @@ func RegisterOIDCConfigRoutes(r chi.Router, h *OIDCConfigHandler, p *ProvidersHa
 
 // NewMeHandler constructs the /v1/me handler over the user service, which
 // must have been wired with UserService.WithSelfService, and the profile
-// service that serves the holder's accept, decline and leave actions.
-func NewMeHandler(users *usersservice.UserService, profiles *usersservice.ProfileService) *MeHandler {
-	return innerme.NewMeHandler(users, profiles)
+// service that serves the holder's accept, decline and leave actions. remote
+// is the deployment's authorization host (config.AuthConfig.RemoteHost), nil
+// when the deployment is its own host.
+func NewMeHandler(users *usersservice.UserService, profiles *usersservice.ProfileService, remote *config.RemoteHost) *MeHandler {
+	return innerme.NewMeHandler(users, profiles, remote)
 }
 
 // OIDCLinkStarter is the OIDC handler's start of the link-a-credential flow,
@@ -154,17 +160,18 @@ type OIDCLinkStarter interface {
 
 // RegisterMeRoutes mounts the /v1/me routes on r; the caller applies
 // auth.NewRequireAuth first. link may be nil (an untyped nil) when OIDC is not
-// wired, in which case the OIDC link start is not mounted.
+// wired, in which case the OIDC link start is not mounted. A client app (a
+// handler constructed with a remote authorization host) mounts only
+// GET /, GET /identifiers and GET /credentials, and never the link start.
 func RegisterMeRoutes(r chi.Router, h *MeHandler, link OIDCLinkStarter) {
-	innerme.RegisterMeRoutes(r, h)
-	if link != nil {
-		r.Post("/credentials/oidc/{provider}/start", link.LinkStart)
-	}
+	innerme.RegisterMeRoutes(r, h, link)
 }
 
-// NewSessionHandler constructs the /v1/session handler.
-func NewSessionHandler(sessions *usersservice.SessionService) *SessionHandler {
-	return innersession.NewSessionHandler(sessions)
+// NewSessionHandler constructs the /v1/session handler. remote is the
+// deployment's authorization host (config.AuthConfig.RemoteHost), nil when the
+// deployment is its own host.
+func NewSessionHandler(sessions *usersservice.SessionService, remote *config.RemoteHost) *SessionHandler {
+	return innersession.NewSessionHandler(sessions, remote)
 }
 
 // OIDCStepUpStarter is the OIDC handler's start of the step-up flow, mounted
@@ -176,22 +183,22 @@ type OIDCStepUpStarter interface {
 
 // RegisterSessionRoutes mounts the /v1/session routes on r; the caller applies
 // auth.NewRequireAuth first. stepUp may be nil (an untyped nil) when OIDC is
-// not wired, in which case the OIDC step-up start is not mounted.
+// not wired, in which case the OIDC step-up start is not mounted. A client app
+// (a handler constructed with a remote authorization host) mounts no route.
 func RegisterSessionRoutes(r chi.Router, h *SessionHandler, stepUp OIDCStepUpStarter) {
-	innersession.RegisterSessionRoutes(r, h)
-	if stepUp != nil {
-		r.Post("/step-up/oidc/{provider}/start", stepUp.StepUpStart)
-	}
+	innersession.RegisterSessionRoutes(r, h, stepUp)
 }
 
 // NewImpersonationHandler constructs the /v1/impersonations handler over the
-// impersonation service.
-func NewImpersonationHandler(impersonations *usersservice.ImpersonationService) *ImpersonationHandler {
-	return inner.NewImpersonationHandler(impersonations)
+// impersonation service. remote is the deployment's authorization host
+// (config.AuthConfig.RemoteHost), nil when the deployment is its own host.
+func NewImpersonationHandler(impersonations *usersservice.ImpersonationService, remote *config.RemoteHost) *ImpersonationHandler {
+	return inner.NewImpersonationHandler(impersonations, remote)
 }
 
 // RegisterImpersonationRoutes mounts the /v1/impersonations routes on r (start,
-// renew and end); the caller applies auth.NewRequireAuth first.
+// renew and end); the caller applies auth.NewRequireAuth first. A client app (a
+// handler constructed with a remote authorization host) mounts no route.
 func RegisterImpersonationRoutes(r chi.Router, h *ImpersonationHandler) {
 	inner.RegisterImpersonationRoutes(r, h)
 }

@@ -40,7 +40,13 @@ func NewBootstrapHandler(boot *svc.BootstrapService, setup *OIDCConfigHandler) *
 // Both are public: the caller must not apply the authentication middleware
 // or the OIDC-confirmed gate (the bootstrap may precede the OIDC
 // configuration).
+//
+// A client app (a setup handler constructed with a remote authorization host)
+// never bootstraps, so it mounts neither route: both answer 404 there.
 func RegisterBootstrapRoutes(r chi.Router, h *BootstrapHandler) {
+	if h.setup != nil && h.setup.IsRemoteHost() {
+		return
+	}
 	r.Get("/status", h.Status)
 	r.Post("/", h.Bootstrap)
 }

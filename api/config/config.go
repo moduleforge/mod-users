@@ -20,6 +20,7 @@ type BootState = inner.BootState
 type BootStateResult = inner.BootStateResult
 type ProviderRegistry = inner.ProviderRegistry
 type Provider = inner.Provider
+type RemoteHost = inner.RemoteHost
 
 // Re-export constants.
 const (

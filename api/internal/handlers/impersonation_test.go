@@ -16,7 +16,7 @@ import (
 func TestRegisterImpersonationRoutes(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterImpersonationRoutes(r, NewImpersonationHandler(nil))
+	RegisterImpersonationRoutes(r, NewImpersonationHandler(nil, nil))
 	var got []string
 	if err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		got = append(got, method+" "+route)
@@ -35,7 +35,7 @@ func TestRegisterImpersonationRoutes(t *testing.T) {
 func TestImpersonationRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCallers(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterImpersonationRoutes(r, NewImpersonationHandler(nil)) // nil service: never reached
+	RegisterImpersonationRoutes(r, NewImpersonationHandler(nil, nil)) // nil service: never reached
 	routes := []struct{ method, path string }{
 		{http.MethodPost, "/"}, {http.MethodPost, "/current/renew"}, {http.MethodDelete, "/current"},
 	}
@@ -70,7 +70,7 @@ func TestImpersonationRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCaller
 func TestImpersonationStartShapeErrorsAre400BeforeTheService(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterImpersonationRoutes(r, NewImpersonationHandler(nil))
+	RegisterImpersonationRoutes(r, NewImpersonationHandler(nil, nil))
 	id := &localauth.Identity{
 		PrincipalKind: localauth.PrincipalKindUser, SessionID: 9, SessionUUID: uuid.New(), ProfileUUID: uuid.New(),
 	}
