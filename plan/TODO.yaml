@@ -40,6 +40,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: delegation-authorize-and-redemption
+          title: Delegation, Authorize Endpoint And Handoff Redemption
+          path: phase-03-auth-host-server/002-delegation-authorize-and-redemption.md
+          done: false
+          tier: opus-high
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 4
       slug: users-gui-host-client
       title: Users GUI Host Client
