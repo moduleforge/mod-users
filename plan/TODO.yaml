@@ -16,6 +16,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: definer-liveness-and-gate
+          title: Definer Liveness And Party Gate Entry Points
+          path: phase-02-schema-and-liveness/002-definer-liveness-and-gate.md
+          done: false
+          tier: opus-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 3
       slug: auth-host-server
       title: Auth Host Server
