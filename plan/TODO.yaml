@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 2
-    tasks_added: 3
+    tasks_added: 4
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -235,5 +235,20 @@ phases:
       slug: remediation-02
       title: Remediation Round 2
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 2
-      tasks: []
+      tasks:
+        - number: 1
+          slug: bind-party-gate-to-holder-and-live-session
+          title: Bind The Party Gate Credential And Session Branches To The Profile's Live Holder
+          path: phase-09-remediation-02/001-bind-party-gate-to-holder-and-live-session.md
+          done: false
+          tier: opus-med
+          findings:
+            - ykDw
+            - UbmQ
+          git:
+            branch: null
+            commit: []
+            merge: null
