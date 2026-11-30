@@ -13,6 +13,7 @@ phases:
           path: phase-02-schema-and-liveness/001-baseline-delegation-schema.md
           done: false
           tier: sonnet-high
+          digest: Added delegated-child session schema (parent_session_id, partial indexes, MF101 invariants), host_session_cookies digest table, app_client_origins with CHECK, sqlc queries and regenerated code, integration tests; validated on ephemeral Postgres.
           git:
             branch: null
             commit: []
