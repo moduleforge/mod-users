@@ -196,7 +196,7 @@ phases:
             - jk5G
             - 6fPo
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-08-001
             commit: []
             merge: null
         - number: 2
