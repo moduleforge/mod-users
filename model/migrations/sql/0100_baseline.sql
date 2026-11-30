@@ -22,7 +22,7 @@
 -- public.profiles) and no session-temporary relation can redirect a name.
 -- The public.accessible_user_ids_for_actor stub at the end is not pinned: it
 -- keeps the shape of mod-core's stubs because the access-function generator
--- replaces it at startup.
+-- overwrites its body at startup.
 --
 -- Every function is SECURITY INVOKER but two: mod_users.session_liveness and
 -- mod_users.owning_party_gate are the only SECURITY DEFINER functions in this
