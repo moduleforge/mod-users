@@ -359,6 +359,40 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 		}
 	})
 
+	t.Run("gate refuses a revoked or expired credential", func(t *testing.T) {
+		// Credentials created for this subtest only, so the shared cred and
+		// otherCred stay live for the later subtests.
+		newCred := func(label string) int64 {
+			t.Helper()
+			id := env.scanInt64(t, label,
+				`INSERT INTO mod_users.credentials (principal_id, kind) VALUES ($1, 'password') RETURNING id`, user)
+			env.exec(t, "authorize "+label,
+				`INSERT INTO mod_users.credential_party_authorizations (credential_id, party_id, authorized_by_profile_id)
+				 VALUES ($1, $2, $3)`, id, authorizedParty, profile)
+			return id
+		}
+
+		expiring := newCred("expiring credential")
+		if !gateFor(t, profile, 0, expiring, authorizedParty) {
+			t.Fatal("gate with a live authorized credential = false, want true")
+		}
+		env.exec(t, "expire credential",
+			`UPDATE mod_users.credentials SET expires_at = now() - interval '1 second' WHERE id = $1`, expiring)
+		if gateFor(t, profile, 0, expiring, authorizedParty) {
+			t.Error("gate with an expired credential of the holder = true, want false")
+		}
+
+		revoking := newCred("revoking credential")
+		if !gateFor(t, profile, 0, revoking, authorizedParty) {
+			t.Fatal("gate with a live authorized credential = false, want true")
+		}
+		env.exec(t, "revoke credential",
+			`UPDATE mod_users.credentials SET revoked_at = now(), revoke_reason = 'user' WHERE id = $1`, revoking)
+		if gateFor(t, profile, 0, revoking, authorizedParty) {
+			t.Error("gate with a revoked credential of the holder = true, want false")
+		}
+	})
+
 	t.Run("gate refuses a session that is not live", func(t *testing.T) {
 		live := sessionWithFactor(t, user, cred)
 		if !gateFor(t, profile, live, 0, authorizedParty) {
