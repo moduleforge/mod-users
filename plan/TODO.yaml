@@ -5,6 +5,7 @@ phases:
     - number: 2
       slug: schema-and-liveness
       title: Baseline Schema And Definer Liveness
+      diff_base: 8ff05e6d667b1972cb81acf33954a6c28cc7d81d
       tasks:
         - number: 1
           slug: baseline-delegation-schema
