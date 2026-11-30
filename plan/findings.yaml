@@ -83,15 +83,6 @@ items:
           sessions session_liveness would accept. If this is judged unnecessary
           because the oracle only reveals policy posture, record that rationale in
           the function comment instead.
-    - title: api/server/CLAUDE.md unreachable from README
-      id: tBXC
-      date: "2026-11-30"
-      tags:
-        - type:documentation
-        - plan/phase:remediation-01
-        - priority:low
-        - effort:small
-      text: 'Agent-authored report data (readme-reachability check, concern documentation, severity minor, confidence high): api/server/CLAUDE.md (lines 1-2) is not reachable from README.md; no non-plan doc links to it and it has no outgoing links. Recommendation: link it from the README-reachable doc governing api/server, or remove it if superseded by the root AGENTS.md.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
@@ -278,4 +269,9 @@ closed:
         TestDelegationSchema_ReopenAfterChildExpired
         (delegation_schema_integration_test.go:252) covers re-opening an app
         after its child expired while the parent was still live.
+      date: "2026-11-30"
+    - id: tBXC
+      title: api/server/CLAUDE.md unreachable from README
+      disposition: promoted
+      ref: tBXC
       date: "2026-11-30"
