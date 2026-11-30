@@ -145,4 +145,14 @@ phases:
     - number: 7
       slug: pin-readiness
       title: Release And Pin Readiness
-      tasks: []
+      tasks:
+        - number: 1
+          slug: verify-pin-readiness
+          title: Verify Release And Pin Readiness
+          path: phase-07-pin-readiness/001-verify-pin-readiness.md
+          done: false
+          tier: sonnet-med
+          git:
+            branch: null
+            commit: []
+            merge: null
