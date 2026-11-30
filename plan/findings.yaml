@@ -45,6 +45,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'DECISION NEEDED (user): one verifier attempt at POST /v1/auth/handoff. Contract auth-host-design.md says a failed PKCE check consumes the code; task doc Requirement 5 and phase 5 matrix say a wrong verifier does not spend the code. Agent implemented the contract rule. Confirm or reverse, and reconcile phase 5 wording.'
+    - title: Ensure the host-cookie task applies Sec-Fetch
+      id: br9j
+      date: "2026-11-30"
+      tags:
+        - type:ambiguity
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: Ensure the host-cookie task applies Sec-Fetch-Site/Origin/JSON request checks on the bearer path (finding 0DuF).
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
