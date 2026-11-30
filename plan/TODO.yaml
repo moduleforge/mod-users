@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 1
-    tasks_added: 2
+    tasks_added: 3
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -179,7 +179,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 2
+      tasks_added: 3
       remediates_phase: 2
       tasks:
         - number: 1
@@ -207,6 +207,19 @@ phases:
             - zVQt
             - FVzZ
             - PXcj
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 3
+          slug: allow-localhost-subdomain-origins
+          title: Permit Http Origins For Localhost Subdomains In Client Origin Check
+          path: phase-08-remediation-01/003-allow-localhost-subdomain-origins.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - ro6k
+            - HAqf
           git:
             branch: null
             commit: []
