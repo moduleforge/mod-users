@@ -246,6 +246,7 @@ phases:
           path: phase-09-remediation-02/001-bind-party-gate-to-holder-and-live-session.md
           done: false
           tier: opus-med
+          digest: session_meets_party_policy now binds both branches to the profile's holder and to liveness; validation passed; no findings filed.
           findings:
             - ykDw
             - UbmQ
