@@ -1,42 +1,5 @@
 version: 2
 items:
-    - title: The new holder check in session_meets_party_…
-      id: UbmQ
-      date: "2026-11-30"
-      tags:
-        - type:security
-        - plan/phase:remediation-01
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: model/migrations/sql/0100_baseline.sql
-        lines: 1993-1999
-        severity: suggestion
-        confidence: medium
-        concerns: security
-        description:
-          The new holder check in session_meets_party_policy binds the session to
-          any profile its principal holds, but not to the session's liveness or,
-          for an impersonation session, to its impersonated_profile_id. Session ids
-          are sequential bigints (not the 128-bit uuid session_liveness requires),
-          so a role with EXECUTE on owning_party_gate that knows a profile id can
-          still walk session ids to find the holder's revoked, expired, or
-          other-app sessions and learn whether each one's factors meet a party's
-          policy; an impersonation session is also evaluated for any profile of the
-          impersonated principal rather than only the profile it impersonates. The
-          engine path is unaffected because session_liveness (revoked/expired,
-          parent_session_ended, not_held for a mismatched impersonation profile)
-          runs before the gate.
-        recommendation:
-          Tighten the EXISTS at lines 1993-1999 to also require s.revoked_at IS
-          NULL AND s.expires_at > now(), and for an impersonation session
-          (s.impersonator_session_id IS NOT NULL) require s.impersonated_profile_id
-          = p_profile_id. Optionally extend the parent-liveness clause for
-          delegated children and impersonations so the gate answers only for
-          sessions session_liveness would accept. If this is judged unnecessary
-          because the oracle only reveals policy posture, record that rationale in
-          the function comment instead.
     - title: The credential-branch expiry clause (c.expir…
       id: 81oW
       date: "2026-11-30"
@@ -262,4 +225,21 @@ closed:
         api/internal/integration/definer_liveness_integration_test.go lines 350-360
         checks that another principal's credential returns false and the holder's
         own credential returns true.
+      date: "2026-11-30"
+    - id: UbmQ
+      title: The new holder check in session_meets_party_…
+      disposition: dismissed
+      reason: |-
+        Already fixed, confirmed by reading the code. In
+        model/migrations/sql/0100_baseline.sql lines 2006-2018, the session-branch
+        guard joins profiles on holder_id = s.principal_id with
+        p.entity_id = p_profile_id. It also requires s.revoked_at IS NULL AND
+        s.expires_at > now(), and s.impersonated_profile_id = p_profile_id for an
+        impersonation. The parent session (COALESCE(impersonator_session_id,
+        parent_session_id)) must be unrevoked and unexpired, and a missing parent
+        row fails through its NULL expires_at. Every failure returns false. The
+        tests at definer_liveness_integration_test.go lines 362-419 cover revoked
+        and expired sessions, an impersonation asked about a different profile,
+        a revoked impersonator session, and a delegated child of a revoked
+        parent.
       date: "2026-11-30"
