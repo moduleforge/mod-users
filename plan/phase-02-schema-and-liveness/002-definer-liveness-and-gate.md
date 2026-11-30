@@ -39,6 +39,16 @@ architectural_impact: true
 - `api/internal/auth/authenticator.go` — `sessionLivenessSQL`, `credentialLivenessSQL`, status mapping.
 - `api/internal/authz/authz.go`, `api/internal/authz/row_filter.go` — the gate call sites.
 
+## Status
+
+- Outcome: succeeded (2026-11-30).
+- DEFINER set (exactly two): `mod_users.session_liveness` and `mod_users.owning_party_gate`, each `SET search_path = pg_catalog, pg_temp`, no dynamic SQL, arguments used only as values, with a comment stating why and what it reveals; the baseline header states these are the only DEFINER functions and that the `mod_users` owner owns them.
+- Audited and left INVOKER: `access_row_permitted` (its own body reads no table; it reaches the session tables only through the DEFINER `owning_party_gate`); `session_meets_party_policy`, `session_policy_factors`, `party_policy_gate_for`, `profile_availability`, `profile_availability_for`, `profile_gate_for`, `session_acr*` (helpers of a DEFINER entry point); `credential_liveness`, `credential_profile_availability` (read only tables an app can read; `credential_profile_availability` is also called host-side from session views); `profile_gate`, `profile_availability_excluding`, `holder_policy_mismatch`, `create_challenge_with_cooldown`, `app_client_origin_for_slug` (host-only service paths); trigger functions (write paths, host-only).
+- Liveness: `session_liveness` adds `parent_session_ended` for a delegated child whose parent is revoked or expired; `impersonator_principal_id` stays NULL for a child. `session_policy_factors` and `profile_availability` decide no session liveness (they read neither `revoked_at` nor `expires_at`) and a child presents its own copied factor rows, so no SQL change there beyond a comment.
+- Go: `parent_session_ended` maps to 401 `users.session_revoked` (unit test `TestRequireAuth_DelegatedChildParentEnded`); `sessionLivenessSQL`/`credentialLivenessSQL` join only `users`, `user_identifiers`, `public.apps`, `public.entities` (unchanged, proven by running the Authenticator over a restricted-role pool).
+- Validation: DEFINER grep lists the two functions with pinned search_path; `api/internal/authz`, `api/internal/config`, `api/internal/integration` suites pass on an ephemeral postgres:16 (including the new `TestDefinerLiveness_RestrictedAppRole`); `make test` and `make lint` pass.
+- Files: `model/migrations/sql/0100_baseline.sql`, `api/internal/auth/authenticator_test.go`, `api/internal/integration/definer_liveness_integration_test.go`, `AGENTS.md`, `docs/architecture.md`.
+
 ## Checkpoint hints
 
 - After the liveness change and its unit test.

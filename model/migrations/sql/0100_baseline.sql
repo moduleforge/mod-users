@@ -16,13 +16,23 @@
 --
 -- One schema rule: every mod-users table, function and trigger function lives
 -- in the mod_users schema and is referenced schema-qualified. Objects owned by
--- mod-core and mod-authz are referenced public.-qualified. Every function is
--- SECURITY INVOKER and pinned to `search_path = pg_catalog, pg_temp`, so no
--- caller's search_path (including mod-core's SECURITY DEFINER functions that
--- write public.profiles) and no session-temporary relation can redirect a name.
--- The one exception is the public.accessible_user_ids_for_actor stub at the end,
--- which keeps the shape of mod-core's stubs because the access-function
--- generator replaces it at startup.
+-- mod-core and mod-authz are referenced public.-qualified. Every mod_users
+-- function is pinned to `search_path = pg_catalog, pg_temp`, so no caller's
+-- search_path (including mod-core's SECURITY DEFINER functions that write
+-- public.profiles) and no session-temporary relation can redirect a name.
+-- The public.accessible_user_ids_for_actor stub at the end is not pinned: it
+-- keeps the shape of mod-core's stubs because the access-function generator
+-- overwrites its body at startup.
+--
+-- Every function is SECURITY INVOKER but two: mod_users.session_liveness and
+-- mod_users.owning_party_gate are the only SECURITY DEFINER functions in this
+-- file, and the role that owns the mod_users schema (the role that runs these
+-- migrations) owns them. They are the entry points a managed app's database
+-- role reaches with a session token, and that role holds no SELECT on
+-- mod_users.sessions or mod_users.session_factors; the INVOKER helpers they
+-- call run with the owner's privileges inside them. Each carries a comment
+-- stating what it can reveal. This file issues no GRANT: the composing host
+-- owns privileges.
 --
 -- SQLSTATE contract raised by this file (Go helpers live in usersservice):
 --   MF101  session invariant violation
@@ -1332,6 +1342,13 @@ $$;
 -- it is now. The credential exclusion (p_exclude_credential_id, NULL for none)
 -- applies to whichever session supplies the factors.
 --
+-- A delegated child session supplies its own factors: its session_factors
+-- rows are copies of its parent's taken at delegation, so there is no parent
+-- indirection here. This function, like profile_availability, decides no
+-- session's liveness (it reads neither revoked_at nor expires_at of the
+-- session); session_liveness does, and ends a child whose parent is revoked
+-- or expired (parent_session_ended) before any availability rule is read.
+--
 -- skip_credential_rule is true only for an impersonation started through a
 -- platform operator profile (decision J): the impersonation session's
 -- recorded acting profile (impersonator_profile_id) is active and is an
@@ -2002,6 +2019,22 @@ $$;
 --
 -- One level only: never the owner's owner. Session and credential ids of 0
 -- mean "none" and are read as NULL. The result is never NULL.
+--
+-- SECURITY DEFINER, owned by the role that owns mod_users: a managed app's
+-- database role calls it (directly from the Authorizer prelude, and through
+-- access_row_permitted from every generated accessible_<slug>_ids_for_actor)
+-- for a request carrying a session token, and that role cannot read
+-- mod_users.sessions or mod_users.session_factors, which
+-- session_policy_factors reads. It is the one DEFINER core of the gate: its
+-- INVOKER helpers (session_meets_party_policy, session_policy_factors,
+-- party_policy_gate_for) run as the owner inside it, and access_row_permitted
+-- stays INVOKER because its own body reads no table. Every argument is used
+-- only as a value in fixed, schema-qualified SQL (no dynamic SQL). What it can
+-- reveal to its caller is one boolean: whether the factors of session
+-- p_session_id (or the credential p_credential_id) and that session's stored
+-- acr meet the authentication policy of the gate parties for p_profile_id;
+-- an unknown session id answers false only where a restrictive policy
+-- applies. It reveals no session row, no factor list and no liveness.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.owning_party_gate(
   p_profile_id    BIGINT,
@@ -2012,7 +2045,7 @@ CREATE FUNCTION mod_users.owning_party_gate(
 ) RETURNS BOOLEAN
 LANGUAGE plpgsql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
@@ -2076,6 +2109,10 @@ $$;
 -- Not hardened beyond the single-row side (findings erS4, 6nAj): the marker
 -- is honored as bound, exactly as the prelude honors opctx.IsSystemActor, so
 -- list and single-row checks keep parity.
+--
+-- SECURITY INVOKER: its own body reads no table, and the session tables a
+-- managed app's role cannot read are reached only through owning_party_gate,
+-- which is SECURITY DEFINER.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.access_row_permitted(
   p_actor_entity_id BIGINT,
@@ -2131,11 +2168,27 @@ $$;
 -- one round trip. Always returns exactly one row (OUT parameters rather than
 -- RETURNS TABLE, so sqlc can type the result). status is 'ok' or the first
 -- failure among session_revoked (also for an unknown session),
--- session_expired, parent_session_ended (an impersonation whose parent is
--- revoked or expired), principal_mismatch (the token's sub is not the session
--- principal), not_held (also for an unknown profile), or another
--- profile_availability lock reason. Under impersonation,
--- impersonator_principal_id is the parent session's own principal.
+-- session_expired, parent_session_ended (an impersonation whose
+-- impersonator_session_id is revoked or expired, or a delegated child whose
+-- parent_session_id is revoked or expired), principal_mismatch (the token's
+-- sub is not the session principal), not_held (also for an unknown profile),
+-- or another profile_availability lock reason. Under impersonation,
+-- impersonator_principal_id is the parent session's own principal; for a
+-- delegated child it is NULL (the child acts as its own principal). A child
+-- expires no later than its parent at insert (invariant 6), so the parent
+-- clause decides once the parent is revoked, or when the parent's expires_at
+-- is later moved before the child's.
+--
+-- SECURITY DEFINER, owned by the role that owns mod_users: a managed app's
+-- database role verifies its access tokens through this function and cannot
+-- read mod_users.sessions or mod_users.session_factors; profile_availability
+-- and its INVOKER helpers run as the owner inside it. Every argument is used
+-- only as a value in fixed, schema-qualified SQL (no dynamic SQL). What it can
+-- reveal: for a caller that presents a session's 128-bit uuid (the token's
+-- sid), that session's status and the row fields returned here; for any
+-- other uuid, only that no such session exists. It is a boolean oracle that
+-- needs a 128-bit session uuid, which an app holds only through a token
+-- issued for it, so it reveals nothing that presenting the token does not.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.session_liveness(
   p_session_uuid                UUID,
@@ -2154,7 +2207,7 @@ CREATE FUNCTION mod_users.session_liveness(
 )
 LANGUAGE plpgsql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
@@ -2185,6 +2238,13 @@ BEGIN
       INTO impersonator_principal_id, v_parent_live
       FROM mod_users.sessions parent
      WHERE parent.id = v_session.impersonator_session_id;
+  ELSIF v_session.parent_session_id IS NOT NULL THEN
+    -- A delegated child (never also an impersonation:
+    -- sessions_delegation_not_impersonation) lives only while its parent does.
+    SELECT parent.revoked_at IS NULL AND parent.expires_at > now()
+      INTO v_parent_live
+      FROM mod_users.sessions parent
+     WHERE parent.id = v_session.parent_session_id;
   END IF;
 
   SELECT e.uuid INTO v_principal_uuid FROM public.entities e WHERE e.id = v_session.principal_id;
@@ -2193,7 +2253,8 @@ BEGIN
     status := 'session_revoked';
   ELSIF v_session.expires_at <= now() THEN
     status := 'session_expired';
-  ELSIF v_session.impersonator_session_id IS NOT NULL AND v_parent_live IS NOT TRUE THEN
+  ELSIF (v_session.impersonator_session_id IS NOT NULL OR v_session.parent_session_id IS NOT NULL)
+        AND v_parent_live IS NOT TRUE THEN
     status := 'parent_session_ended';
   ELSIF v_principal_uuid IS DISTINCT FROM p_principal_uuid THEN
     status := 'principal_mismatch';

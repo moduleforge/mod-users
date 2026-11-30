@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -212,6 +213,47 @@ func TestNotLiveError_Code(t *testing.T) {
 		if (want == CodeProfileUnavailable) != (e.LockReason() == status) {
 			t.Errorf("LockReason(%q) = %q", status, e.LockReason())
 		}
+	}
+}
+
+// A delegated child session's token carries the client app's audience; once
+// the parent host session is revoked or expired, session_liveness answers
+// parent_session_ended and the request is refused like any revoked session:
+// 401 users.session_revoked, with no lock reason and no token content in the
+// response.
+func TestRequireAuth_DelegatedChildParentEnded(t *testing.T) {
+	s, v, _ := newTestKeys(t)
+	childTok, _ := issueSession(t, s, func(p *SessionTokenParams) { p.Audience = "billing" })
+	live := &stubLiveness{res: livenessResult{Status: "parent_session_ended", AudienceRegistered: true}}
+
+	_, err := newTestAuthenticator(v, config.AuthConfig{}, live).Authenticate(bearerRequest(childTok))
+	var nl *NotLiveError
+	if !errors.As(err, &nl) || nl.Status != "parent_session_ended" {
+		t.Fatalf("Authenticate err = %v, want NotLiveError parent_session_ended", err)
+	}
+	if nl.Code() != CodeSessionRevoked || nl.LockReason() != "" {
+		t.Errorf("Code/LockReason = %q/%q, want %q and no lock reason", nl.Code(), nl.LockReason(), CodeSessionRevoked)
+	}
+
+	next := &recorder{}
+	rec := httptest.NewRecorder()
+	NewRequireAuth(newTestAuthenticator(v, config.AuthConfig{}, live))(next).ServeHTTP(rec, bearerRequest(childTok))
+	if next.called {
+		t.Fatal("next must not be called")
+	}
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, childTok) {
+		t.Error("response body echoes the access token")
+	}
+	var b errorBody
+	if err := json.Unmarshal([]byte(body), &b); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if b.Error.Code != CodeSessionRevoked || len(b.Error.Details) != 0 {
+		t.Errorf("error = %+v, want %q with no details", b.Error, CodeSessionRevoked)
 	}
 }
 

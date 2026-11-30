@@ -1,0 +1,299 @@
+//go:build integration
+
+package integration
+
+// The SQL entry points a managed app's database role reaches with a session
+// token, run as a restricted login role shaped like such an app: it reads the
+// user, credential and policy tables and every public table, but no session
+// table, and writes nothing in mod_users. session_liveness and
+// owning_party_gate are SECURITY DEFINER, so liveness (including a delegated
+// child's parent clause), the Authenticator's liveness query and the
+// owning-party gate (directly and through access_row_permitted) evaluate for
+// it, while a direct read of mod_users.sessions is refused.
+//
+//	restricted role: liveness, gate, row filter, parent revoked/expired   TestDefinerLiveness_RestrictedAppRole
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/moduleforge/mod-users/api/internal/auth"
+)
+
+// appRoleTables are the mod_users tables a managed app's role may read.
+var appRoleTables = []string{
+	"users", "user_identifiers", "credential_kinds", "credentials", "cred_oidc",
+	"party_authn_policies", "credential_party_authorizations",
+}
+
+// newRestrictedAppPool creates a login role shaped like a managed app and
+// returns a pool connected as it. The role and its privileges are removed when
+// the test ends.
+func newRestrictedAppPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	ctx := context.Background()
+	suffix := make([]byte, 8)
+	secret := make([]byte, 16)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatalf("role suffix: %v", err)
+	}
+	if _, err := rand.Read(secret); err != nil {
+		t.Fatalf("role secret: %v", err)
+	}
+	role := "mf_app_" + hex.EncodeToString(suffix)
+	password := hex.EncodeToString(secret)
+	ident := pgx.Identifier{role}.Sanitize()
+
+	// Role names and passwords cannot be bound parameters; both are generated
+	// here from hex digits only.
+	stmts := []string{
+		fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD '%s' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`, ident, password),
+		fmt.Sprintf(`GRANT USAGE ON SCHEMA mod_users, public TO %s`, ident),
+		fmt.Sprintf(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO %s`, ident),
+		fmt.Sprintf(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA mod_users, public TO %s`, ident),
+	}
+	for _, tbl := range appRoleTables {
+		stmts = append(stmts, fmt.Sprintf(`GRANT SELECT ON mod_users.%s TO %s`, pgx.Identifier{tbl}.Sanitize(), ident))
+	}
+	t.Cleanup(func() {
+		for _, s := range []string{
+			fmt.Sprintf(`DROP OWNED BY %s`, ident),
+			fmt.Sprintf(`DROP ROLE IF EXISTS %s`, ident),
+		} {
+			if _, err := env.pool.Exec(context.Background(), s); err != nil {
+				t.Errorf("drop restricted role: %v", err)
+			}
+		}
+	})
+	for _, s := range stmts {
+		if _, err := env.pool.Exec(ctx, s); err != nil {
+			t.Fatalf("create restricted role: %v", err)
+		}
+	}
+
+	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", role, password, resolveHost(), resolvePort(), integDB)
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open restricted pool: %v", err)
+	}
+	// Registered after the role cleanup, so it runs first: the role cannot be
+	// dropped while a connection uses it.
+	t.Cleanup(pool.Close)
+	var current string
+	if err := pool.QueryRow(ctx, `SELECT current_user`).Scan(&current); err != nil {
+		t.Fatalf("connect as restricted role: %v", err)
+	}
+	if current != role {
+		t.Fatalf("current_user = %q, want %q", current, role)
+	}
+	return pool
+}
+
+// delegatedPair inserts, as the owner, a host session of user (no app) with
+// the credential as its factor, and a delegated child for app with the
+// factor copied. It returns both ids and the child's uuid.
+func delegatedPair(t *testing.T, user, app, credential int64) (parent, child int64, childUUID string) {
+	t.Helper()
+	parent = env.mustInsertSessionRow(t, user, 0, 0, time.Hour)
+	env.exec(t, "parent factor",
+		`INSERT INTO mod_users.session_factors (session_id, credential_id) VALUES ($1, $2)`, parent, credential)
+	child = env.mustInsertSessionRow(t, user, app, parent, 30*time.Minute)
+	env.exec(t, "copy factors",
+		`INSERT INTO mod_users.session_factors (session_id, credential_id, asserted_acr)
+		 SELECT $1, f.credential_id, f.asserted_acr FROM mod_users.session_factors f WHERE f.session_id = $2`,
+		child, parent)
+	if err := env.pool.QueryRow(context.Background(),
+		`SELECT uuid::text FROM mod_users.sessions WHERE id = $1`, child).Scan(&childUUID); err != nil {
+		t.Fatalf("child uuid: %v", err)
+	}
+	return parent, child, childUUID
+}
+
+func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
+	ctx := context.Background()
+	user := env.principalID(t, env.register(t).Email)
+	profile := env.personalProfileID(t, user)
+	cred := env.scanInt64(t, "password credential",
+		`SELECT id FROM mod_users.credentials WHERE principal_id = $1 AND kind = 'password'`, user)
+	appSlug := uniq("definer-app-")
+	app := env.seedApp(t, appSlug, false)
+	userUUID := env.entityUUID(t, user)
+	profileUUID := env.profileUUID(t, profile)
+
+	// Owner-side policy fixtures: a party whose 'authorized' rule the
+	// credential meets, one whose 'authorized' rule it does not, and one
+	// whose min_acr the session's acr (1) does not reach.
+	authorizedParty := env.seedParty(t, uniq("definer-ok-"))
+	unauthorizedParty := env.seedParty(t, uniq("definer-auth-"))
+	acrParty := env.seedParty(t, uniq("definer-acr-"))
+	for _, p := range []struct {
+		party  int64
+		rule   string
+		minACR int
+	}{{authorizedParty, "authorized", 1}, {unauthorizedParty, "authorized", 1}, {acrParty, "any", 2}} {
+		env.exec(t, "party policy",
+			`INSERT INTO mod_users.party_authn_policies (party_id, credential_rule, min_acr) VALUES ($1, $2, $3)`,
+			p.party, p.rule, p.minACR)
+	}
+	env.exec(t, "authorize credential",
+		`INSERT INTO mod_users.credential_party_authorizations (credential_id, party_id, authorized_by_profile_id)
+		 VALUES ($1, $2, $3)`, cred, authorizedParty, profile)
+	partyOwnedEntity := env.entityOf(t, env.pool, "organization", &authorizedParty)
+	restrictedOwnedEntity := env.entityOf(t, env.pool, "organization", &unauthorizedParty)
+
+	parent, child, childUUID := delegatedPair(t, user, app, cred)
+
+	app1 := newRestrictedAppPool(t)
+
+	liveness := func(t *testing.T, sessionUUID string) (status string, impersonator *int64) {
+		t.Helper()
+		if err := app1.QueryRow(ctx,
+			`SELECT status, impersonator_principal_id FROM mod_users.session_liveness($1::uuid, $2::uuid, $3::uuid)`,
+			sessionUUID, userUUID, profileUUID).Scan(&status, &impersonator); err != nil {
+			t.Fatalf("session_liveness as the app role: %v", err)
+		}
+		return status, impersonator
+	}
+
+	authn := func(t *testing.T) *auth.Authenticator {
+		t.Helper()
+		verifier, err := auth.NewLocalVerifier(ctx, env.cfg.LocalAuth)
+		if err != nil {
+			t.Fatalf("verifier: %v", err)
+		}
+		return auth.NewAuthenticator(app1, verifier, env.cfg.Auth)
+	}(t)
+	childToken := func(t *testing.T, sessionUUID string) string {
+		t.Helper()
+		tok, _, err := auth.IssueSessionToken(env.signer, auth.SessionTokenParams{
+			Issuer: integIssuer, Audience: appSlug,
+			PrincipalUUID: mustUUID(t, userUUID), SessionUUID: mustUUID(t, sessionUUID),
+			ProfileUUID: mustUUID(t, profileUUID), ACR: 1, AMR: []string{"pwd"},
+			AuthTime: time.Now(), TTL: 5 * time.Minute, SessionExpiresAt: time.Now().Add(30 * time.Minute),
+		}, time.Now())
+		if err != nil {
+			t.Fatalf("issue child token: %v", err)
+		}
+		return tok
+	}
+	authenticate := func(tok string) error {
+		r := httptest.NewRequest("GET", "/v1/x", nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		_, err := authn.Authenticate(r)
+		return err
+	}
+
+	t.Run("session tables are unreadable", func(t *testing.T) {
+		for _, tbl := range []string{"sessions", "session_factors", "session_refresh_tokens", "auth_challenges"} {
+			var n int64
+			err := app1.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM mod_users.%s`, pgx.Identifier{tbl}.Sanitize())).Scan(&n)
+			if code, _ := pgCode(err); code != "42501" {
+				t.Errorf("SELECT on mod_users.%s: err = %v, want SQLSTATE 42501", tbl, err)
+			}
+		}
+		if _, err := app1.Exec(ctx, `UPDATE mod_users.users SET is_guest = is_guest WHERE false`); err == nil {
+			t.Error("UPDATE on mod_users.users succeeded for the app role")
+		} else if code, _ := pgCode(err); code != "42501" {
+			t.Errorf("UPDATE on mod_users.users: err = %v, want SQLSTATE 42501", err)
+		}
+	})
+
+	t.Run("live delegated child", func(t *testing.T) {
+		status, impersonator := liveness(t, childUUID)
+		if status != "ok" {
+			t.Fatalf("child liveness = %q, want ok", status)
+		}
+		if impersonator != nil {
+			t.Errorf("impersonator_principal_id = %d, want NULL for a delegated child", *impersonator)
+		}
+		if unknown, _ := liveness(t, "00000000-0000-0000-0000-000000000000"); unknown != "session_revoked" {
+			t.Errorf("unknown session liveness = %q, want session_revoked", unknown)
+		}
+		if err := authenticate(childToken(t, childUUID)); err != nil {
+			t.Errorf("Authenticate as the app role: %v", err)
+		}
+	})
+
+	t.Run("owning-party gate and row filter evaluate", func(t *testing.T) {
+		gate := func(entity, owner *int64) bool {
+			t.Helper()
+			var ok bool
+			if err := app1.QueryRow(ctx,
+				`SELECT mod_users.owning_party_gate($1::bigint, $2::bigint, 0, $3::bigint, $4::bigint)`,
+				profile, child, entity, owner).Scan(&ok); err != nil {
+				t.Fatalf("owning_party_gate as the app role: %v", err)
+			}
+			return ok
+		}
+		row := func(entity, owner int64) bool {
+			t.Helper()
+			var ok bool
+			if err := app1.QueryRow(ctx,
+				`SELECT mod_users.access_row_permitted($1::bigint, $2::bigint, $3::bigint, $4::bigint, 0, false)`,
+				profile, entity, owner, child).Scan(&ok); err != nil {
+				t.Fatalf("access_row_permitted as the app role: %v", err)
+			}
+			return ok
+		}
+		if !gate(nil, nil) {
+			t.Error("gate with no owner = false, want true")
+		}
+		if !gate(nil, &authorizedParty) {
+			t.Error("gate for a restrictive party the session's factor is authorized for = false, want true")
+		}
+		if gate(nil, &unauthorizedParty) {
+			t.Error("gate for a restrictive party the factor is not authorized for = true, want false")
+		}
+		if gate(nil, &acrParty) {
+			t.Error("gate for a party whose min_acr the session misses = true, want false")
+		}
+		if gate(&unauthorizedParty, nil) {
+			t.Error("gate on a restrictive party's own row = true, want false")
+		}
+		if !row(partyOwnedEntity, authorizedParty) {
+			t.Error("row filter for a row of the authorized party = false, want true")
+		}
+		if row(restrictedOwnedEntity, unauthorizedParty) {
+			t.Error("row filter for a row of the restrictive party = true, want false")
+		}
+	})
+
+	t.Run("revoked parent ends the child", func(t *testing.T) {
+		env.exec(t, "revoke parent",
+			`UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, parent)
+		if status, _ := liveness(t, childUUID); status != "parent_session_ended" {
+			t.Errorf("child liveness after parent revocation = %q, want parent_session_ended", status)
+		}
+		tok := childToken(t, childUUID)
+		err := authenticate(tok)
+		var nl *auth.NotLiveError
+		if !errors.As(err, &nl) || nl.Status != "parent_session_ended" || nl.Code() != auth.CodeSessionRevoked {
+			t.Fatalf("Authenticate = %v, want NotLiveError parent_session_ended (%s)", err, auth.CodeSessionRevoked)
+		}
+		if strings.Contains(err.Error(), tok) || strings.Contains(err.Error(), childUUID) {
+			t.Error("liveness error carries token content")
+		}
+	})
+
+	t.Run("expired parent ends the child", func(t *testing.T) {
+		parent2, _, child2UUID := delegatedPair(t, user, app, cred)
+		if status, _ := liveness(t, child2UUID); status != "ok" {
+			t.Fatalf("second child liveness = %q, want ok", status)
+		}
+		env.exec(t, "expire parent",
+			`UPDATE mod_users.sessions SET expires_at = now() - interval '1 second' WHERE id = $1`, parent2)
+		if status, _ := liveness(t, child2UUID); status != "parent_session_ended" {
+			t.Errorf("child liveness after parent expiry = %q, want parent_session_ended", status)
+		}
+	})
+}
