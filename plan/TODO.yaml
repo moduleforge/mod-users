@@ -213,7 +213,8 @@ phases:
             - PXcj
           git:
             branch: plan/managed-login-auth-host-08-002
-            commit: []
+            commit:
+                - 72268a2b
             merge: null
         - number: 3
           slug: allow-localhost-subdomain-origins
