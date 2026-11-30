@@ -222,6 +222,11 @@ type AuthConfig struct {
 	// carry (AUTH_ACCEPTED_AUDIENCES, comma-separated). Empty means the
 	// default audience plus the slug of any registered app.
 	AcceptedAudiences []string
+
+	// remote is the authorization host this deployment delegates sign-in to
+	// (AUTH_HOST_URL), nil when the deployment is its own host. Read it only
+	// through RemoteHost.
+	remote *RemoteHost
 }
 
 // ServerConfig holds HTTP server settings.
@@ -243,8 +248,8 @@ type LocalAuthConfig struct {
 	// JWTSigningKey is the Ed25519 private key that signs access tokens:
 	// parsed from JWT_SIGNING_KEY (PKCS#8 PEM) when set, otherwise the key
 	// persisted in mod_users.auth_signing_keys (bootstrapped on first boot;
-	// see signing_key_bootstrap.go). Always non-nil after a successful Load.
-	// The raw env value is never retained, and the key is never logged.
+	// see signing_key_bootstrap.go). Non-nil after a successful Load unless
+	// VerifyOnly is true. The raw env value is never retained, and the key is never logged.
 	JWTSigningKey ed25519.PrivateKey
 	// JWTSigningKID is the optional JWT_SIGNING_KID, set as the "kid" header
 	// on locally-issued JWTs when non-empty.
@@ -254,9 +259,13 @@ type LocalAuthConfig struct {
 	// without a "kid" header). Nil when unset. Used for verify-only services
 	// and for keeping retired signing keys valid during rotation.
 	JWTVerifyPublicKeys map[string]ed25519.PublicKey
-	EmailCodeTTL        time.Duration
-	PasswordResetTTL    time.Duration
-	LocalIssuer         string
+	// VerifyOnly is true for a client app (remote host mode) that was given no
+	// JWT_SIGNING_KEY: it holds no signing key, verifies tokens with
+	// JWTVerifyPublicKeys alone, and signs nothing. JWTSigningKey is nil then.
+	VerifyOnly       bool
+	EmailCodeTTL     time.Duration
+	PasswordResetTTL time.Duration
+	LocalIssuer      string
 }
 
 // SMTPConfig holds outbound email settings.
@@ -308,6 +317,11 @@ type Config struct {
 // validated too (see jwt_signing.go). JWT_SECRET is optional and only keys
 // the OAuth state signer; when unset that key is derived from the signing
 // key (internal/auth/derived_keys.go).
+//
+// AUTH_HOST_URL selects remote host mode: the deployment is a client app that
+// delegates sign-in to an authorization host (see AuthConfig.RemoteHost). It
+// must then name only its own audience, and without JWT_SIGNING_KEY it runs
+// verify-only (LocalAuthConfig.VerifyOnly): no signing key is bootstrapped.
 //
 // The access-token and session lifetimes (AUTH_ACCESS_TOKEN_TTL,
 // AUTH_SESSION_MAX_AGE, AUTH_SESSION_IDLE_TIMEOUT,
@@ -413,6 +427,10 @@ func Load() (*Config, error) {
 		cookiePath = ""
 	}
 
+	defaultAudience := strings.TrimSpace(getEnv("AUTH_DEFAULT_AUDIENCE", DefaultAudience))
+	remoteHost, hostProblems := loadRemoteHost(os.Getenv("AUTH_HOST_URL"), mode, defaultAudience)
+	parseErrors = append(parseErrors, hostProblems...)
+
 	cfg := &Config{
 		DeployMode: mode,
 		DB: DBConfig{
@@ -433,8 +451,9 @@ func Load() (*Config, error) {
 			ImpersonationTTL:       authLifetimes.ImpersonationTTL,
 			ImpersonationMax:       authLifetimes.ImpersonationMax,
 			SelfServiceMaxAuthAge:  authLifetimes.SelfServiceMaxAuthAge,
-			DefaultAudience:        strings.TrimSpace(getEnv("AUTH_DEFAULT_AUDIENCE", DefaultAudience)),
+			DefaultAudience:        defaultAudience,
 			AcceptedAudiences:      parseList(os.Getenv("AUTH_ACCEPTED_AUDIENCES")),
+			remote:                 remoteHost,
 		},
 		Providers: registry,
 		Server: ServerConfig{
@@ -476,11 +495,18 @@ func Load() (*Config, error) {
 		cfg.LocalAuth.JWTSecret = ""
 	}
 
+	// A client app (remote host mode) given no JWT_SIGNING_KEY needs no
+	// signing key: it verifies the host's tokens with JWT_VERIFY_PUBLIC_KEYS
+	// and signs nothing, so no key is persisted or generated for it.
+	if cfg.Auth.remote != nil && cfg.LocalAuth.JWTSigningKey == nil && !jwtSigningKeyProblem(jwtSigningProblems) {
+		cfg.LocalAuth.VerifyOnly = true
+	}
+
 	// Without JWT_SIGNING_KEY, fetch (or generate and persist) the signing
 	// key in Postgres. Skipped when JWT_SIGNING_KEY was set but invalid (its
-	// problem is already reported) and when no DB URL is configured (validate
-	// reports the missing DB URL).
-	if cfg.LocalAuth.JWTSigningKey == nil && cfg.DB.URL != "" && !jwtSigningKeyProblem(jwtSigningProblems) {
+	// problem is already reported), when the deployment is verify-only, and
+	// when no DB URL is configured (validate reports the missing DB URL).
+	if cfg.LocalAuth.JWTSigningKey == nil && !cfg.LocalAuth.VerifyOnly && cfg.DB.URL != "" && !jwtSigningKeyProblem(jwtSigningProblems) {
 		key, err := bootstrapSigningKeyFromDB(context.Background(), cfg.DB.URL)
 		if err != nil {
 			parseErrors = append(parseErrors, fmt.Sprintf("JWT_SIGNING_KEY: bootstrap from database failed: %v", err))
@@ -534,12 +560,15 @@ func validate(cfg *Config, parseErrors []string) error {
 	// Collect any parse errors accumulated during Load.
 	problems = append(problems, parseErrors...)
 
-	// The signing key is always required. When it is absent and no
-	// JWT_SIGNING_KEY problem explains why (invalid value, failed bootstrap),
-	// report it, so Load can never return a Config without one.
-	if cfg.LocalAuth.JWTSigningKey == nil && !jwtSigningKeyProblem(parseErrors) {
+	// The signing key is required unless the deployment is verify-only. When
+	// it is absent and no JWT_SIGNING_KEY problem explains why (invalid value,
+	// failed bootstrap), report it, so Load can never return a Config without
+	// one outside verify-only mode.
+	if cfg.LocalAuth.JWTSigningKey == nil && !cfg.LocalAuth.VerifyOnly && !jwtSigningKeyProblem(parseErrors) {
 		problems = append(problems, "JWT_SIGNING_KEY: no signing key (set JWT_SIGNING_KEY or configure the database so one can be bootstrapped)")
 	}
+
+	problems = append(problems, validateRemoteHost(cfg, parseErrors)...)
 
 	var missing []string
 	for _, c := range required {
