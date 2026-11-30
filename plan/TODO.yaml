@@ -10,3 +10,7 @@ phases:
       slug: auth-host-server
       title: Auth Host Server
       tasks: []
+    - number: 4
+      slug: users-gui-host-client
+      title: Users GUI Host Client
+      tasks: []
