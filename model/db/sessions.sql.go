@@ -13,6 +13,107 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const copySessionFactors = `-- name: CopySessionFactors :many
+INSERT INTO mod_users.session_factors (session_id, credential_id, asserted_acr, verified_at)
+SELECT $1::bigint, f.credential_id, f.asserted_acr, f.verified_at
+FROM mod_users.session_factors f
+WHERE f.session_id = $2::bigint
+RETURNING session_id, credential_id, asserted_acr, verified_at
+`
+
+type CopySessionFactorsParams struct {
+	ChildSessionID  int64 `json:"child_session_id"`
+	ParentSessionID int64 `json:"parent_session_id"`
+}
+
+// Copies every factor of a parent session to a child in one statement:
+// credential ids, asserted_acr and verified_at are copied as they are (not
+// reset to now), so the child's acr and auth time follow the parent's. MF101
+// when a credential does not belong to the child's principal.
+func (q *Queries) CopySessionFactors(ctx context.Context, arg CopySessionFactorsParams) ([]SessionFactor, error) {
+	rows, err := q.db.Query(ctx, copySessionFactors, arg.ChildSessionID, arg.ParentSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SessionFactor
+	for rows.Next() {
+		var i SessionFactor
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.CredentialID,
+			&i.AssertedAcr,
+			&i.VerifiedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const createDelegatedSession = `-- name: CreateDelegatedSession :one
+INSERT INTO mod_users.sessions (
+    principal_id, app_id, acr, amr, auth_time, expires_at, parent_session_id
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+)
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+`
+
+type CreateDelegatedSessionParams struct {
+	PrincipalID     int64              `json:"principal_id"`
+	AppID           pgtype.Int8        `json:"app_id"`
+	Acr             int16              `json:"acr"`
+	Amr             []string           `json:"amr"`
+	AuthTime        pgtype.Timestamptz `json:"auth_time"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	ParentSessionID pgtype.Int8        `json:"parent_session_id"`
+}
+
+// A delegated child session of a host session: parent_session_id names the
+// parent and app_id is the client app. MF101 when the parent is missing, of
+// another principal, itself a child or an impersonation, when the app is null
+// or the parent's, or when expires_at is after the parent's. A second unrevoked
+// child of the same (parent, app) violates sessions_live_child_per_app_uq
+// (SQLSTATE 23505); the caller then reads the live child with
+// GetLiveChildSession.
+func (q *Queries) CreateDelegatedSession(ctx context.Context, arg CreateDelegatedSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, createDelegatedSession,
+		arg.PrincipalID,
+		arg.AppID,
+		arg.Acr,
+		arg.Amr,
+		arg.AuthTime,
+		arg.ExpiresAt,
+		arg.ParentSessionID,
+	)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.Uuid,
+		&i.PrincipalID,
+		&i.AppID,
+		&i.ImpersonatedProfileID,
+		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
+		&i.ImpersonatorProfileID,
+		&i.Acr,
+		&i.Amr,
+		&i.AuthTime,
+		&i.ImpersonationReason,
+		&i.RevokeReason,
+		&i.RevokedAt,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastSeenAt,
+	)
+	return i, err
+}
+
 const createRefreshToken = `-- name: CreateRefreshToken :one
 
 INSERT INTO mod_users.session_refresh_tokens (session_id, lineage_uuid, token_hash, expires_at)
@@ -63,7 +164,7 @@ INSERT INTO mod_users.sessions (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 )
-RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
 `
 
 type CreateSessionParams struct {
@@ -108,6 +209,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.AppID,
 		&i.ImpersonatedProfileID,
 		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
 		&i.ImpersonatorProfileID,
 		&i.Acr,
 		&i.Amr,
@@ -209,6 +311,46 @@ func (q *Queries) ExpireRefreshTokensBySession(ctx context.Context, sessionID in
 	return result.RowsAffected(), nil
 }
 
+const getLiveChildSession = `-- name: GetLiveChildSession :one
+SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions
+WHERE parent_session_id = $1
+  AND app_id = $2
+  AND revoked_at IS NULL
+  AND expires_at > now()
+`
+
+type GetLiveChildSessionParams struct {
+	ParentSessionID pgtype.Int8 `json:"parent_session_id"`
+	AppID           pgtype.Int8 `json:"app_id"`
+}
+
+// The live (unrevoked, unexpired) delegated child of a parent for an app; no
+// row when there is none.
+func (q *Queries) GetLiveChildSession(ctx context.Context, arg GetLiveChildSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, getLiveChildSession, arg.ParentSessionID, arg.AppID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.Uuid,
+		&i.PrincipalID,
+		&i.AppID,
+		&i.ImpersonatedProfileID,
+		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
+		&i.ImpersonatorProfileID,
+		&i.Acr,
+		&i.Amr,
+		&i.AuthTime,
+		&i.ImpersonationReason,
+		&i.RevokeReason,
+		&i.RevokedAt,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastSeenAt,
+	)
+	return i, err
+}
+
 const getRefreshTokenByHash = `-- name: GetRefreshTokenByHash :one
 SELECT id, session_id, replaced_by_id, lineage_uuid, token_hash, used_at, created_at, expires_at FROM mod_users.session_refresh_tokens WHERE token_hash = $1
 `
@@ -231,7 +373,7 @@ func (q *Queries) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 }
 
 const getSessionByID = `-- name: GetSessionByID :one
-SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions WHERE id = $1
+SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions WHERE id = $1
 `
 
 func (q *Queries) GetSessionByID(ctx context.Context, id int64) (Session, error) {
@@ -244,6 +386,7 @@ func (q *Queries) GetSessionByID(ctx context.Context, id int64) (Session, error)
 		&i.AppID,
 		&i.ImpersonatedProfileID,
 		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
 		&i.ImpersonatorProfileID,
 		&i.Acr,
 		&i.Amr,
@@ -259,7 +402,7 @@ func (q *Queries) GetSessionByID(ctx context.Context, id int64) (Session, error)
 }
 
 const getSessionByUUID = `-- name: GetSessionByUUID :one
-SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions WHERE uuid = $1
+SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions WHERE uuid = $1
 `
 
 func (q *Queries) GetSessionByUUID(ctx context.Context, argUuid uuid.UUID) (Session, error) {
@@ -272,6 +415,7 @@ func (q *Queries) GetSessionByUUID(ctx context.Context, argUuid uuid.UUID) (Sess
 		&i.AppID,
 		&i.ImpersonatedProfileID,
 		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
 		&i.ImpersonatorProfileID,
 		&i.Acr,
 		&i.Amr,
@@ -287,7 +431,7 @@ func (q *Queries) GetSessionByUUID(ctx context.Context, argUuid uuid.UUID) (Sess
 }
 
 const listImpersonationChildren = `-- name: ListImpersonationChildren :many
-SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions
+SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions
 WHERE impersonator_session_id = $1 AND revoked_at IS NULL
 `
 
@@ -307,6 +451,52 @@ func (q *Queries) ListImpersonationChildren(ctx context.Context, impersonatorSes
 			&i.AppID,
 			&i.ImpersonatedProfileID,
 			&i.ImpersonatorSessionID,
+			&i.ParentSessionID,
+			&i.ImpersonatorProfileID,
+			&i.Acr,
+			&i.Amr,
+			&i.AuthTime,
+			&i.ImpersonationReason,
+			&i.RevokeReason,
+			&i.RevokedAt,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveChildSessions = `-- name: ListLiveChildSessions :many
+SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions
+WHERE parent_session_id = $1 AND revoked_at IS NULL
+ORDER BY id
+`
+
+// Every unrevoked delegated child of a parent, for the revocation cascade.
+func (q *Queries) ListLiveChildSessions(ctx context.Context, parentSessionID pgtype.Int8) ([]Session, error) {
+	rows, err := q.db.Query(ctx, listLiveChildSessions, parentSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Session
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uuid,
+			&i.PrincipalID,
+			&i.AppID,
+			&i.ImpersonatedProfileID,
+			&i.ImpersonatorSessionID,
+			&i.ParentSessionID,
 			&i.ImpersonatorProfileID,
 			&i.Acr,
 			&i.Amr,
@@ -329,7 +519,7 @@ func (q *Queries) ListImpersonationChildren(ctx context.Context, impersonatorSes
 }
 
 const listLiveSessionsByPrincipal = `-- name: ListLiveSessionsByPrincipal :many
-SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions
+SELECT id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at FROM mod_users.sessions
 WHERE principal_id = $1
   AND revoked_at IS NULL
   AND expires_at > now()
@@ -352,6 +542,7 @@ func (q *Queries) ListLiveSessionsByPrincipal(ctx context.Context, principalID i
 			&i.AppID,
 			&i.ImpersonatedProfileID,
 			&i.ImpersonatorSessionID,
+			&i.ParentSessionID,
 			&i.ImpersonatorProfileID,
 			&i.Acr,
 			&i.Amr,
@@ -558,7 +749,7 @@ UPDATE mod_users.sessions
 SET revoked_at = now(),
     revoke_reason = $2
 WHERE impersonator_session_id = $1 AND revoked_at IS NULL
-RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
 `
 
 type RevokeImpersonationChildrenParams struct {
@@ -583,6 +774,7 @@ func (q *Queries) RevokeImpersonationChildren(ctx context.Context, arg RevokeImp
 			&i.AppID,
 			&i.ImpersonatedProfileID,
 			&i.ImpersonatorSessionID,
+			&i.ParentSessionID,
 			&i.ImpersonatorProfileID,
 			&i.Acr,
 			&i.Amr,
@@ -609,7 +801,7 @@ UPDATE mod_users.sessions
 SET revoked_at = now(),
     revoke_reason = $2
 WHERE id = $1 AND revoked_at IS NULL
-RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
 `
 
 type RevokeSessionParams struct {
@@ -628,6 +820,7 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (S
 		&i.AppID,
 		&i.ImpersonatedProfileID,
 		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
 		&i.ImpersonatorProfileID,
 		&i.Acr,
 		&i.Amr,
@@ -647,7 +840,7 @@ UPDATE mod_users.sessions
 SET revoked_at = now(),
     revoke_reason = $2
 WHERE principal_id = $1 AND revoked_at IS NULL
-RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
 `
 
 type RevokeSessionsByPrincipalParams struct {
@@ -672,6 +865,7 @@ func (q *Queries) RevokeSessionsByPrincipal(ctx context.Context, arg RevokeSessi
 			&i.AppID,
 			&i.ImpersonatedProfileID,
 			&i.ImpersonatorSessionID,
+			&i.ParentSessionID,
 			&i.ImpersonatorProfileID,
 			&i.Acr,
 			&i.Amr,
@@ -698,7 +892,7 @@ UPDATE mod_users.sessions
 SET revoked_at = now(),
     revoke_reason = 'profile_ended'
 WHERE impersonated_profile_id = $1 AND revoked_at IS NULL
-RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
 `
 
 // A profile that ended: sessions impersonating it end with 'profile_ended'.
@@ -718,6 +912,7 @@ func (q *Queries) RevokeSessionsImpersonatingProfile(ctx context.Context, impers
 			&i.AppID,
 			&i.ImpersonatedProfileID,
 			&i.ImpersonatorSessionID,
+			&i.ParentSessionID,
 			&i.ImpersonatorProfileID,
 			&i.Acr,
 			&i.Amr,
@@ -815,7 +1010,7 @@ func (q *Queries) SetRefreshTokenReplacedBy(ctx context.Context, arg SetRefreshT
 }
 
 const setSessionExpiry = `-- name: SetSessionExpiry :one
-UPDATE mod_users.sessions SET expires_at = $2 WHERE id = $1 RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+UPDATE mod_users.sessions SET expires_at = $2 WHERE id = $1 RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
 `
 
 type SetSessionExpiryParams struct {
@@ -834,6 +1029,7 @@ func (q *Queries) SetSessionExpiry(ctx context.Context, arg SetSessionExpiryPara
 		&i.AppID,
 		&i.ImpersonatedProfileID,
 		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
 		&i.ImpersonatorProfileID,
 		&i.Acr,
 		&i.Amr,
@@ -863,7 +1059,7 @@ SET acr = $2,
     amr = $3,
     auth_time = $4
 WHERE id = $1
-RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
 `
 
 type UpdateSessionAssuranceParams struct {
@@ -889,6 +1085,7 @@ func (q *Queries) UpdateSessionAssurance(ctx context.Context, arg UpdateSessionA
 		&i.AppID,
 		&i.ImpersonatedProfileID,
 		&i.ImpersonatorSessionID,
+		&i.ParentSessionID,
 		&i.ImpersonatorProfileID,
 		&i.Acr,
 		&i.Amr,

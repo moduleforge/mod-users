@@ -1,0 +1,30 @@
+-- Queries over mod_users.app_client_origins: the registered browser origins of
+-- a client app. Written by the host only.
+
+-- name: CreateAppClientOrigin :one
+-- origin must be a bare lowercase scheme://host[:port] (app_client_origins_origin_format
+-- CHECK, SQLSTATE 23514); a repeated (app, origin) violates
+-- app_client_origins_app_origin_uq (23505).
+INSERT INTO mod_users.app_client_origins (app_id, origin)
+VALUES ($1, $2)
+RETURNING *;
+
+-- name: DeleteAppClientOrigin :execrows
+DELETE FROM mod_users.app_client_origins
+WHERE app_id = $1 AND origin = $2;
+
+-- name: ListAppClientOrigins :many
+SELECT * FROM mod_users.app_client_origins
+WHERE app_id = $1
+ORDER BY origin;
+
+-- name: AppClientOriginExists :one
+-- Whether any app registered the origin, for the CORS allow-list.
+SELECT EXISTS (
+    SELECT 1 FROM mod_users.app_client_origins WHERE origin = $1
+) AS registered;
+
+-- name: GetAppClientOriginBySlug :one
+-- The registration of an origin for the app with the given slug; no row when
+-- the app does not exist or has not registered the origin.
+SELECT * FROM mod_users.app_client_origin_for_slug(@app_slug::text, @origin::text);

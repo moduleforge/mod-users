@@ -11,6 +11,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AppClientOrigin struct {
+	ID        int64              `json:"id"`
+	AppID     int64              `json:"app_id"`
+	Origin    string             `json:"origin"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuthChallenge struct {
 	ID             int64              `json:"id"`
 	Uuid           uuid.UUID          `json:"uuid"`
@@ -109,6 +116,12 @@ type CredentialPartyAuthorization struct {
 	AuthorizedAt          pgtype.Timestamptz `json:"authorized_at"`
 }
 
+type HostSessionCookie struct {
+	SessionID  int64              `json:"session_id"`
+	CookieHash []byte             `json:"cookie_hash"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type PartyAuthnPolicy struct {
 	PartyID                int64              `json:"party_id"`
 	RequiredOidcProviderID pgtype.Text        `json:"required_oidc_provider_id"`
@@ -125,6 +138,7 @@ type Session struct {
 	AppID                 pgtype.Int8        `json:"app_id"`
 	ImpersonatedProfileID pgtype.Int8        `json:"impersonated_profile_id"`
 	ImpersonatorSessionID pgtype.Int8        `json:"impersonator_session_id"`
+	ParentSessionID       pgtype.Int8        `json:"parent_session_id"`
 	ImpersonatorProfileID pgtype.Int8        `json:"impersonator_profile_id"`
 	Acr                   int16              `json:"acr"`
 	Amr                   []string           `json:"amr"`
