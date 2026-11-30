@@ -5,7 +5,17 @@ phases:
     - number: 2
       slug: schema-and-liveness
       title: Baseline Schema And Definer Liveness
-      tasks: []
+      tasks:
+        - number: 1
+          slug: baseline-delegation-schema
+          title: Baseline Delegation Schema And Queries
+          path: phase-02-schema-and-liveness/001-baseline-delegation-schema.md
+          done: false
+          tier: sonnet-high
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 3
       slug: auth-host-server
       title: Auth Host Server
