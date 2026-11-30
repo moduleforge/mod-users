@@ -273,6 +273,6 @@ phases:
           findings:
             - 81oW
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-10-001
             commit: []
             merge: null
