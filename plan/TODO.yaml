@@ -6,3 +6,7 @@ phases:
       slug: schema-and-liveness
       title: Baseline Schema And Definer Liveness
       tasks: []
+    - number: 3
+      slug: auth-host-server
+      title: Auth Host Server
+      tasks: []
