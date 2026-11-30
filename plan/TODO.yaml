@@ -244,7 +244,7 @@ phases:
           slug: bind-party-gate-to-holder-and-live-session
           title: Bind The Party Gate Credential And Session Branches To The Profile's Live Holder
           path: phase-09-remediation-02/001-bind-party-gate-to-holder-and-live-session.md
-          done: false
+          done: true
           tier: opus-med
           digest: session_meets_party_policy now binds both branches to the profile's holder and to liveness; validation passed; no findings filed.
           findings:
