@@ -59,6 +59,7 @@ phases:
           path: phase-03-auth-host-server/002-delegation-authorize-and-redemption.md
           done: false
           tier: opus-high
+          digest: 'Client-origin registry, SessionService.DelegateInTx, POST /v1/session/authorize with rate limit, handoff redemption for child sessions, revocation cascade. Decision needs user sign-off: the agent followed the contract (a wrong PKCE verifier spends the handoff code) over Requirement 5 of the task doc (a wrong verifier does not spend the code). Validation passed: build, make test, make lint, integration suites.'
           git:
             branch: null
             commit: []
