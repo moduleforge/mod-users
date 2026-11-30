@@ -1,0 +1,12 @@
+version: 2
+items:
+    - title: Decide whether the origin CHECK should also p
+      id: ro6k
+      date: "2026-11-30"
+      tags:
+        - type:ambiguity
+        - plan/phase:schema-and-liveness
+        - priority:unspecified
+        - effort:unspecified
+      text: Decide whether the origin CHECK should also permit http for *.localhost hostnames (contract doc may describe http://<name>.localhost origins for local runs).
+closed: []
