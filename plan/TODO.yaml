@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 3
-    tasks_added: 4
+    tasks_added: 5
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -259,5 +259,18 @@ phases:
       slug: remediation-03
       title: Remediation Round 3
       kind: remediation
+      tasks_added: 1
       remediates_phase: 2
-      tasks: []
+      tasks:
+        - number: 1
+          slug: test-gate-refuses-dead-credential
+          title: Test That The Party Gate Refuses Revoked And Expired Credentials
+          path: phase-10-remediation-03/001-test-gate-refuses-dead-credential.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - 81oW
+          git:
+            branch: null
+            commit: []
+            merge: null
