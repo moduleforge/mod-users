@@ -39,3 +39,11 @@ architectural_impact: false
 - `model/migrations/sql/0100_baseline.sql` — `session_liveness`, `owning_party_gate`, `session_meets_party_policy`.
 - `api/internal/integration/definer_liveness_integration_test.go` — restricted-role test.
 - `AGENTS.md` and `docs/architecture.md` — database-role documentation.
+
+## Status
+
+- Outcome: succeeded (2026-11-30).
+- Schema (`model/migrations/sql/0100_baseline.sql`): `REVOKE EXECUTE ... FROM PUBLIC` follows the `CREATE` of `session_liveness(UUID, UUID, UUID)` and of `owning_party_gate(BIGINT x5)`, with no GRANT. The session branch of `session_meets_party_policy` now fails closed unless `p_profile_id` is held by the session's principal (`sessions JOIN profiles ON holder_id = principal_id`). Impersonation sessions pass because their principal holds `impersonated_profile_id`. The header comment, the `owning_party_gate` comment, the `session_liveness` comment and the `session_meets_party_policy` comment are updated.
+- Docs: `AGENTS.md` (schema paragraph) and `docs/architecture.md` (a new `SECURITY DEFINER` functions bullet under "Operational requirements for composing hosts") say that hosts grant EXECUTE on both DEFINER functions and on `access_row_permitted` to each application role, and say what each function can reveal.
+- Tests (`api/internal/integration/definer_liveness_integration_test.go`): `newRestrictedAppPool(t, grantExecute)`. The restricted-role test grants EXECUTE explicitly on the two DEFINER functions and `access_row_permitted`, and still passes. A new subtest shows the gate and the row filter return false for another holder's profile. The new `TestDefinerLiveness_NoExecuteRefused` checks that USAGE without EXECUTE is refused with 42501 on `session_liveness`, `owning_party_gate` and `access_row_permitted`. With the fix removed, the new cases fail.
+- Validation: the full integration suite (authz, config, integration) passes against an ephemeral `postgres:16` container on a random port, which was removed afterwards. `make test` and `make lint` pass. The banned-phrase grep over added lines finds nothing. The plan-provenance check is clean.
