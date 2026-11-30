@@ -118,3 +118,13 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 3
+          slug: document-auth-host
+          title: Document The Auth Host
+          path: phase-05-security-parity-and-docs/003-document-auth-host.md
+          done: false
+          tier: sonnet-med
+          git:
+            branch: null
+            commit: []
+            merge: null
