@@ -142,3 +142,7 @@ phases:
             branch: null
             commit: []
             merge: null
+    - number: 7
+      slug: pin-readiness
+      title: Release And Pin Readiness
+      tasks: []
