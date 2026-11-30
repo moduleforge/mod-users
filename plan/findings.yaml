@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Gate oracle over session ids
-      id: 4S9g
-      date: "2026-11-30"
-      tags:
-        - type:security
-        - plan/phase:schema-and-liveness
-        - priority:high
-        - effort:small
-      text: 'mod_users.owning_party_gate (model/migrations/sql/0100_baseline.sql) is SECURITY DEFINER and, like every function, keeps the default EXECUTE to PUBLIC. It takes a BIGSERIAL session id, not the 128-bit session uuid, and session_meets_party_policy does not check that p_session_id''s principal holds p_profile_id. Any role with USAGE on mod_users can therefore enumerate session ids and learn, per session, whether it exists (under a restrictive party policy) and whether its factors and stored acr meet a chosen party''s credential_rule/min_acr. It reveals no session row or liveness, so the exposure is small, but it could be narrowed: fail closed in session_meets_party_policy when the session''s principal is not the holder of p_profile_id (impersonation sessions already satisfy this), and/or have composing hosts REVOKE EXECUTE FROM PUBLIC on the DEFINER functions and grant it to app roles explicitly (docs/architecture.md database-role section).'
     - title: app_client_origins_origin_format permits htt…
       id: HAqf
       date: "2026-11-30"
@@ -357,4 +348,25 @@ closed:
         and the comment at lines 1129-1130 says http is allowed for localhost,
         127.0.0.1 and their .localhost subdomains. This landed in merge ddbf2e1
         (phase 8 task 003).
+      date: "2026-11-30"
+    - id: 4S9g
+      title: Gate oracle over session ids
+      disposition: dismissed
+      reason: |-
+        Already fixed in merge 5526973 (phase 8 task 001). Both of the finding's
+        recommendations are now in place:
+        (1) In model/migrations/sql/0100_baseline.sql:1993-1999, the session
+        branch of session_meets_party_policy returns false unless a session
+        with id p_session_id exists and its principal holds p_profile_id. The
+        check joins public.profiles on holder_id = s.principal_id.
+        (2) Line 2135 revokes EXECUTE on
+        mod_users.owning_party_gate(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT) from
+        PUBLIC.
+        docs/architecture.md and AGENTS.md now say composing hosts must grant
+        EXECUTE per app role. Test coverage is in
+        api/internal/integration/definer_liveness_integration_test.go:
+        TestDefinerLiveness_RestrictedAppRole ("gate refuses a session the
+        profile's holder does not own") and TestDefinerLiveness_NoExecuteRefused.
+        The credential-branch gap and the gaps for revoked sessions and
+        impersonation sessions are tracked separately as ykDw and UbmQ.
       date: "2026-11-30"
