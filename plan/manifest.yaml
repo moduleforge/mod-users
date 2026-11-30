@@ -1,2 +1,4 @@
 version: 1
-plans: []
+plans:
+    - slug: managed-login-auth-host
+      status: working
