@@ -229,6 +229,89 @@ items:
           acr, amr and auth_time equal to the parent's at insert), and constrain
           CopySessionFactors with
           `AND EXISTS (SELECT 1 FROM mod_users.sessions c WHERE c.id = @child_session_id::bigint AND c.parent_session_id = @parent_session_id::bigint)`.
+    - title: In mod_users.session_meets_party_policy the…
+      id: ykDw
+      date: "2026-11-30"
+      tags:
+        - type:security
+        - plan/phase:remediation-01
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: model/migrations/sql/0100_baseline.sql
+        lines: 2025-2034
+        severity: minor
+        confidence: medium
+        concerns: security
+        description:
+          In mod_users.session_meets_party_policy the credential branch (reached
+          when p_session_id is NULL/0 and p_credential_id is set) evaluates the
+          credential's factors against the party policy without checking that the
+          credential's principal_id holds p_profile_id. The session branch now fails
+          closed unless the session principal holds the profile, so the two branches
+          are asymmetric. Any role granted EXECUTE on the SECURITY DEFINER
+          mod_users.owning_party_gate (every managed app role, per the documented
+          host grant contract) can call it with an arbitrary sequential bigint
+          credential id and any profile id and learn, across principals and
+          tenants, whether that credential is confined to or authorized for a
+          restrictive party, carries a required OIDC provider, or meets min_acr.
+          This is the same cross-principal oracle class the session-branch fix
+          closes. It is not exploitable through the engine: the Authorizer's
+          credential id comes from credential_liveness, which already binds
+          credential, principal and profile (api/internal/auth/authenticator.go),
+          so the impact is metadata disclosure to a caller with EXECUTE, not an
+          access bypass. The AGENTS.md and baseline header comments describe the
+          gate as answering for "a session whose principal holds the given profile
+          (or a credential)", which reads as if the credential is bound too.
+        recommendation:
+          Add the matching holder check to the credential branch: select the
+          credential only when it belongs to the profile's holder, e.g. add
+          `AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.entity_id =
+          p_profile_id AND p.holder_id = c.principal_id)` to the WHERE of the
+          credential SELECT (lines 2026-2031) so an unheld credential hits the NOT
+          FOUND -> RETURN false path. Add an integration case alongside
+          TestDefinerLiveness_RestrictedAppRole that calls owning_party_gate with
+          another principal's credential id and expects false, and update the
+          AGENTS.md / baseline header wording to state the credential is bound to
+          the profile's holder.
+    - title: The new holder check in session_meets_party_…
+      id: UbmQ
+      date: "2026-11-30"
+      tags:
+        - type:security
+        - plan/phase:remediation-01
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: model/migrations/sql/0100_baseline.sql
+        lines: 1993-1999
+        severity: suggestion
+        confidence: medium
+        concerns: security
+        description:
+          The new holder check in session_meets_party_policy binds the session to
+          any profile its principal holds, but not to the session's liveness or,
+          for an impersonation session, to its impersonated_profile_id. Session ids
+          are sequential bigints (not the 128-bit uuid session_liveness requires),
+          so a role with EXECUTE on owning_party_gate that knows a profile id can
+          still walk session ids to find the holder's revoked, expired, or
+          other-app sessions and learn whether each one's factors meet a party's
+          policy; an impersonation session is also evaluated for any profile of the
+          impersonated principal rather than only the profile it impersonates. The
+          engine path is unaffected because session_liveness (revoked/expired,
+          parent_session_ended, not_held for a mismatched impersonation profile)
+          runs before the gate.
+        recommendation:
+          Tighten the EXISTS at lines 1993-1999 to also require s.revoked_at IS
+          NULL AND s.expires_at > now(), and for an impersonation session
+          (s.impersonator_session_id IS NOT NULL) require s.impersonated_profile_id
+          = p_profile_id. Optionally extend the parent-liveness clause for
+          delegated children and impersonations so the gate answers only for
+          sessions session_liveness would accept. If this is judged unnecessary
+          because the oracle only reveals policy posture, record that rationale in
+          the function comment instead.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
