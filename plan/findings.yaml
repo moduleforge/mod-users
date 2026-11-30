@@ -4,10 +4,10 @@ items:
       id: ro6k
       date: "2026-11-30"
       tags:
-        - type:ambiguity
+        - type:bug
         - plan/phase:schema-and-liveness
-        - priority:unspecified
-        - effort:unspecified
+        - priority:high
+        - effort:small
       text: Decide whether the origin CHECK should also permit http for *.localhost hostnames (contract doc may describe http://<name>.localhost origins for local runs).
     - title: Gate oracle over session ids
       id: 4S9g
