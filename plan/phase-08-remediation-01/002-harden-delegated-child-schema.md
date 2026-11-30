@@ -39,3 +39,13 @@ architectural_impact: false
 - `model/migrations/sql/0100_baseline.sql` — `sessions`, `sessions_check_invariants`.
 - `model/queries/sessions.sql` — delegated session queries.
 - `api/internal/integration/delegation_schema_integration_test.go` — delegation schema integration tests.
+
+## Status
+
+- Outcome: succeeded (2026-11-30).
+- Invariant 6 (insert) reads the parent `FOR SHARE` and raises MF101 for a revoked or expired parent and for a child `acr` above the parent's; the `sessions` header comment describes the current invariants. `revoke_reason` CHECK gains `expired`.
+- `CreateDelegatedSession` is one statement: a data-modifying CTE revokes an unrevoked expired child of the same (parent, app) with `expired`, and the insert's `WHERE` reads the CTE so the revocation completes first. Params struct unchanged.
+- Added `RevokeDelegatedChildren :many`; `GetLiveChildSession` and `ListLiveSessionsByPrincipal` require a live parent; `CopySessionFactors` copies only when the child's parent is the source.
+- `docs/architecture/sessions-and-tokens.md` lists the `expired` revoke reason (task-caused drift).
+- Validation: integration suite (authz, config, integration) passed on an ephemeral postgres:16 container (removed); `make lint` and `make test` passed; sqlc output regenerated and in sync.
+- Files: `model/migrations/sql/0100_baseline.sql`, `model/queries/sessions.sql`, `model/db/sessions.sql.go`, `model/db/querier.go`, `api/internal/integration/delegation_schema_integration_test.go`, `docs/architecture/sessions-and-tokens.md`.

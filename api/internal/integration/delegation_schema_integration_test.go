@@ -8,6 +8,9 @@ package integration
 //
 //	child invariants raise MF101                    TestDelegationSchema_SessionInvariants
 //	one live child per (parent, app)                TestDelegationSchema_OneLiveChildPerPair
+//	re-open after the child expired                 TestDelegationSchema_ReopenAfterChildExpired
+//	bulk revoke of one parent's children            TestDelegationSchema_RevokeDelegatedChildren
+//	live reads hide children of dead parents        TestDelegationSchema_LiveReadsHideChildrenOfDeadParents
 //	origin CHECK                                    TestDelegationSchema_OriginCheck
 //	factor copy, host cookie digest, lookup         TestDelegationSchema_FactorCopyAndHostCookie
 
@@ -151,6 +154,38 @@ func TestDelegationSchema_SessionInvariants(t *testing.T) {
 		wantMF101(t, "child outliving its parent", err)
 	})
 
+	t.Run("revoked parent", func(t *testing.T) {
+		p := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+		env.exec(t, "revoke parent", `UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, p)
+		_, err := env.insertSessionRow(user, appB, p, 10*time.Minute)
+		wantMF101(t, "child of a revoked parent", err)
+		if err != nil && !strings.Contains(err.Error(), "revoked or expired") {
+			t.Errorf("err = %v, want the revoked-or-expired message", err)
+		}
+	})
+
+	t.Run("expired parent", func(t *testing.T) {
+		p := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+		env.exec(t, "expire parent", `UPDATE mod_users.sessions SET expires_at = now() - interval '1 second' WHERE id = $1`, p)
+		_, err := env.insertSessionRow(user, appB, p, -time.Minute)
+		wantMF101(t, "child of an expired parent", err)
+		if err != nil && !strings.Contains(err.Error(), "revoked or expired") {
+			t.Errorf("err = %v, want the revoked-or-expired message", err)
+		}
+	})
+
+	t.Run("child acr above parent", func(t *testing.T) {
+		// The parent row carries acr 1.
+		_, err := env.pool.Exec(context.Background(),
+			`INSERT INTO mod_users.sessions (principal_id, app_id, parent_session_id, acr, amr, auth_time, expires_at)
+			 VALUES ($1, $2, $3, 2, ARRAY['pwd'], now(), now() + interval '1 minute')`,
+			user, appB, parent)
+		wantMF101(t, "child with an acr above its parent", err)
+		if err != nil && !strings.Contains(err.Error(), "acr") {
+			t.Errorf("err = %v, want the acr message", err)
+		}
+	})
+
 	t.Run("parent change on update", func(t *testing.T) {
 		parent2 := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
 		parent := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
@@ -211,6 +246,136 @@ func TestDelegationSchema_OneLiveChildPerPair(t *testing.T) {
 		ParentSessionID: parentArg(parent), AppID: appArg(appB)})
 	if err != nil || live.ID != second {
 		t.Fatalf("GetLiveChildSession after revoke = (%d, %v), want %d", live.ID, err, second)
+	}
+}
+
+func TestDelegationSchema_ReopenAfterChildExpired(t *testing.T) {
+	ctx := context.Background()
+	user := env.principalID(t, env.register(t).Email)
+	appA := env.seedApp(t, uniq("dlg-a-"), false)
+	appB := env.seedApp(t, uniq("dlg-b-"), false)
+	parent := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+	parentRow, err := env.q.GetSessionByID(ctx, parent)
+	if err != nil {
+		t.Fatalf("GetSessionByID: %v", err)
+	}
+	create := func() (db.Session, error) {
+		return env.q.CreateDelegatedSession(ctx, db.CreateDelegatedSessionParams{
+			PrincipalID: user, AppID: appArg(appB), Acr: parentRow.Acr, Amr: parentRow.Amr,
+			AuthTime: parentRow.AuthTime, ExpiresAt: parentRow.ExpiresAt, ParentSessionID: parentArg(parent),
+		})
+	}
+
+	first, err := create()
+	if err != nil {
+		t.Fatalf("CreateDelegatedSession: %v", err)
+	}
+	// A live child still holds the pair.
+	if _, err := create(); err == nil {
+		t.Fatal("a second live child of the pair was created")
+	} else if code, name := pgCode(err); code != "23505" || name != "sessions_live_child_per_app_uq" {
+		t.Fatalf("second live child: err = %v, want a unique violation of sessions_live_child_per_app_uq", err)
+	}
+
+	// The child expires while the parent lives; opening the app again succeeds.
+	env.exec(t, "expire child", `UPDATE mod_users.sessions SET expires_at = now() - interval '1 second' WHERE id = $1`, first.ID)
+	second, err := create()
+	if err != nil {
+		t.Fatalf("re-open after the child expired: %v", err)
+	}
+	if second.ID == first.ID {
+		t.Fatal("expected a new child row")
+	}
+	old, err := env.q.GetSessionByID(ctx, first.ID)
+	if err != nil {
+		t.Fatalf("GetSessionByID: %v", err)
+	}
+	if old.RevokedAt == nil || old.RevokeReason.String != "expired" {
+		t.Errorf("expired child: revoked_at %v, revoke_reason %q; want revoked with 'expired'", old.RevokedAt, old.RevokeReason.String)
+	}
+	live, err := env.q.GetLiveChildSession(ctx, db.GetLiveChildSessionParams{ParentSessionID: parentArg(parent), AppID: appArg(appB)})
+	if err != nil || live.ID != second.ID {
+		t.Fatalf("GetLiveChildSession = (%d, %v), want %d", live.ID, err, second.ID)
+	}
+}
+
+func TestDelegationSchema_RevokeDelegatedChildren(t *testing.T) {
+	ctx := context.Background()
+	user := env.principalID(t, env.register(t).Email)
+	appA := env.seedApp(t, uniq("dlg-a-"), false)
+	appB := env.seedApp(t, uniq("dlg-b-"), false)
+	appC := env.seedApp(t, uniq("dlg-c-"), false)
+	appD := env.seedApp(t, uniq("dlg-d-"), false)
+	p1 := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+	p2 := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+	c1 := env.mustInsertSessionRow(t, user, appB, p1, 10*time.Minute)
+	c2 := env.mustInsertSessionRow(t, user, appC, p1, 10*time.Minute)
+	done := env.mustInsertSessionRow(t, user, appD, p1, 10*time.Minute)
+	env.exec(t, "revoke one child", `UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, done)
+	other := env.mustInsertSessionRow(t, user, appB, p2, 10*time.Minute)
+
+	rows, err := env.q.RevokeDelegatedChildren(ctx, db.RevokeDelegatedChildrenParams{
+		ParentSessionID: parentArg(p1), RevokeReason: pgtype.Text{String: "parent_revoked", Valid: true}})
+	if err != nil {
+		t.Fatalf("RevokeDelegatedChildren: %v", err)
+	}
+	got := map[int64]bool{}
+	for _, r := range rows {
+		got[r.ID] = true
+		if r.RevokeReason.String != "parent_revoked" {
+			t.Errorf("child %d: revoke_reason %q, want parent_revoked", r.ID, r.RevokeReason.String)
+		}
+	}
+	if len(rows) != 2 || !got[c1] || !got[c2] {
+		t.Errorf("RevokeDelegatedChildren returned %v, want exactly {%d, %d}", got, c1, c2)
+	}
+	for _, id := range []int64{other, p1, p2} {
+		row, err := env.q.GetSessionByID(ctx, id)
+		if err != nil || row.RevokedAt != nil {
+			t.Errorf("session %d: revoked_at %v, %v; want unrevoked", id, row.RevokedAt, err)
+		}
+	}
+	if row, _ := env.q.GetSessionByID(ctx, done); row.RevokeReason.String != "logout" {
+		t.Errorf("an already revoked child was revoked again: revoke_reason %q", row.RevokeReason.String)
+	}
+}
+
+func TestDelegationSchema_LiveReadsHideChildrenOfDeadParents(t *testing.T) {
+	ctx := context.Background()
+	user := env.principalID(t, env.register(t).Email)
+	appA := env.seedApp(t, uniq("dlg-a-"), false)
+	appB := env.seedApp(t, uniq("dlg-b-"), false)
+	revokedParent := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+	expiredParent := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+	liveParent := env.mustInsertSessionRow(t, user, appA, 0, time.Hour)
+	ofRevoked := env.mustInsertSessionRow(t, user, appB, revokedParent, 10*time.Minute)
+	ofExpired := env.mustInsertSessionRow(t, user, appB, expiredParent, 10*time.Minute)
+	ofLive := env.mustInsertSessionRow(t, user, appB, liveParent, 10*time.Minute)
+	env.exec(t, "revoke parent", `UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, revokedParent)
+	env.exec(t, "expire parent", `UPDATE mod_users.sessions SET expires_at = now() - interval '1 second' WHERE id = $1`, expiredParent)
+
+	for _, p := range []int64{revokedParent, expiredParent} {
+		if row, err := env.q.GetLiveChildSession(ctx, db.GetLiveChildSessionParams{ParentSessionID: parentArg(p), AppID: appArg(appB)}); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("GetLiveChildSession under dead parent %d = (%d, %v), want no rows", p, row.ID, err)
+		}
+	}
+	if row, err := env.q.GetLiveChildSession(ctx, db.GetLiveChildSessionParams{ParentSessionID: parentArg(liveParent), AppID: appArg(appB)}); err != nil || row.ID != ofLive {
+		t.Errorf("GetLiveChildSession under the live parent = (%d, %v), want %d", row.ID, err, ofLive)
+	}
+
+	rows, err := env.q.ListLiveSessionsByPrincipal(ctx, user)
+	if err != nil {
+		t.Fatalf("ListLiveSessionsByPrincipal: %v", err)
+	}
+	listed := map[int64]bool{}
+	for _, r := range rows {
+		listed[r.ID] = true
+	}
+	if listed[ofRevoked] || listed[ofExpired] {
+		t.Errorf("ListLiveSessionsByPrincipal lists a child of a dead parent: %v", listed)
+	}
+	if !listed[ofLive] || !listed[liveParent] {
+		t.Errorf("ListLiveSessionsByPrincipal = %v, want the live parent %d and its child %d", listed, liveParent, ofLive)
 	}
 }
 
@@ -284,6 +449,12 @@ func TestDelegationSchema_FactorCopyAndHostCookie(t *testing.T) {
 	copied, err := env.q.CopySessionFactors(ctx, db.CopySessionFactorsParams{ChildSessionID: child.ID, ParentSessionID: parent})
 	if err != nil || len(copied) == 0 {
 		t.Fatalf("CopySessionFactors = %d rows, %v", len(copied), err)
+	}
+	// A child of another parent receives nothing from this session's factors.
+	otherParent := env.mustInsertSessionRow(t, user, env.seedApp(t, uniq("dlg-g-"), false), 0, time.Hour)
+	foreignChild := env.mustInsertSessionRow(t, user, appB, otherParent, 10*time.Minute)
+	if rows, err := env.q.CopySessionFactors(ctx, db.CopySessionFactorsParams{ChildSessionID: foreignChild, ParentSessionID: parent}); err != nil || len(rows) != 0 {
+		t.Errorf("CopySessionFactors with a mismatched parent = %d rows, %v; want 0", len(rows), err)
 	}
 	want, _ := env.q.ListSessionFactors(ctx, parent)
 	if len(copied) != len(want) {

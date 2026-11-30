@@ -20,30 +20,52 @@ RETURNING *;
 
 -- name: CreateDelegatedSession :one
 -- A delegated child session of a host session: parent_session_id names the
--- parent and app_id is the client app. MF101 when the parent is missing, of
--- another principal, itself a child or an impersonation, when the app is null
--- or the parent's, or when expires_at is after the parent's. A second unrevoked
--- child of the same (parent, app) violates sessions_live_child_per_app_uq
--- (SQLSTATE 23505); the caller then reads the live child with
--- GetLiveChildSession.
+-- parent and app_id is the client app. MF101 when the parent is missing,
+-- revoked or expired, of another principal, itself a child or an
+-- impersonation, when the app is null or the parent's, when acr is above the
+-- parent's, or when expires_at is after the parent's.
+-- In the same statement, before the insert, an unrevoked child of the same
+-- (parent, app) whose expires_at has passed is revoked with the reason
+-- 'expired': it holds the sessions_live_child_per_app_uq slot but is not live,
+-- so the app opens again with a fresh child while the parent lives. A second
+-- live child of the same (parent, app) still violates
+-- sessions_live_child_per_app_uq (SQLSTATE 23505); the caller then reads the
+-- live child with GetLiveChildSession. The insert's WHERE reads
+-- expired_children so the revocation completes before the row is inserted.
+WITH expired_children AS (
+    UPDATE mod_users.sessions
+    SET revoked_at = now(),
+        revoke_reason = 'expired'
+    WHERE parent_session_id = $7
+      AND app_id = $2
+      AND revoked_at IS NULL
+      AND expires_at <= now()
+    RETURNING id
+)
 INSERT INTO mod_users.sessions (
     principal_id, app_id, acr, amr, auth_time, expires_at, parent_session_id
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7
 )
+SELECT $1, $2, $3, $4, $5, $6, $7
+WHERE (SELECT count(*) FROM expired_children) >= 0
 RETURNING *;
 
 -- name: GetLiveChildSession :one
--- The live (unrevoked, unexpired) delegated child of a parent for an app; no
--- row when there is none.
-SELECT * FROM mod_users.sessions
-WHERE parent_session_id = @parent_session_id
-  AND app_id = @app_id
-  AND revoked_at IS NULL
-  AND expires_at > now();
+-- The live (unrevoked, unexpired) delegated child of a live parent for an app;
+-- no row when there is none or when the parent is revoked or expired.
+SELECT s.* FROM mod_users.sessions s
+WHERE s.parent_session_id = @parent_session_id
+  AND s.app_id = @app_id
+  AND s.revoked_at IS NULL
+  AND s.expires_at > now()
+  AND EXISTS (
+      SELECT 1 FROM mod_users.sessions parent
+      WHERE parent.id = s.parent_session_id
+        AND parent.revoked_at IS NULL
+        AND parent.expires_at > now()
+  );
 
 -- name: ListLiveChildSessions :many
--- Every unrevoked delegated child of a parent, for the revocation cascade.
+-- Every unrevoked delegated child of a parent.
 SELECT * FROM mod_users.sessions
 WHERE parent_session_id = $1 AND revoked_at IS NULL
 ORDER BY id;
@@ -55,11 +77,18 @@ SELECT * FROM mod_users.sessions WHERE uuid = $1;
 SELECT * FROM mod_users.sessions WHERE id = $1;
 
 -- name: ListLiveSessionsByPrincipal :many
-SELECT * FROM mod_users.sessions
-WHERE principal_id = $1
-  AND revoked_at IS NULL
-  AND expires_at > now()
-ORDER BY last_seen_at DESC, id DESC;
+-- Unrevoked, unexpired sessions; a delegated child whose parent is revoked or
+-- expired is not live (as in session_liveness) and is left out.
+SELECT s.* FROM mod_users.sessions s
+WHERE s.principal_id = $1
+  AND s.revoked_at IS NULL
+  AND s.expires_at > now()
+  AND NOT EXISTS (
+      SELECT 1 FROM mod_users.sessions parent
+      WHERE parent.id = s.parent_session_id
+        AND (parent.revoked_at IS NOT NULL OR parent.expires_at <= now())
+  )
+ORDER BY s.last_seen_at DESC, s.id DESC;
 
 -- name: ListImpersonationChildren :many
 SELECT * FROM mod_users.sessions
@@ -103,6 +132,16 @@ UPDATE mod_users.sessions
 SET revoked_at = now(),
     revoke_reason = $2
 WHERE impersonator_session_id = $1 AND revoked_at IS NULL
+RETURNING *;
+
+-- name: RevokeDelegatedChildren :many
+-- The revocation cascade: revokes the unrevoked delegated children of one
+-- parent session in one statement and returns them. Children of any other
+-- parent are untouched.
+UPDATE mod_users.sessions
+SET revoked_at = now(),
+    revoke_reason = $2
+WHERE parent_session_id = $1 AND revoked_at IS NULL
 RETURNING *;
 
 -- name: RevokeSessionsImpersonatingProfile :many
@@ -149,12 +188,18 @@ ORDER BY k.amr;
 -- name: CopySessionFactors :many
 -- Copies every factor of a parent session to a child in one statement:
 -- credential ids, asserted_acr and verified_at are copied as they are (not
--- reset to now), so the child's acr and auth time follow the parent's. MF101
+-- reset to now), so the child's acr and auth time follow the parent's. Copies
+-- nothing unless the child's parent_session_id is the source session. MF101
 -- when a credential does not belong to the child's principal.
 INSERT INTO mod_users.session_factors (session_id, credential_id, asserted_acr, verified_at)
 SELECT @child_session_id::bigint, f.credential_id, f.asserted_acr, f.verified_at
 FROM mod_users.session_factors f
 WHERE f.session_id = @parent_session_id::bigint
+  AND EXISTS (
+      SELECT 1 FROM mod_users.sessions c
+      WHERE c.id = @child_session_id::bigint
+        AND c.parent_session_id = @parent_session_id::bigint
+  )
 RETURNING *;
 
 -- ---------------------------------------------------------------------------
