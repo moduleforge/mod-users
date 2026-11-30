@@ -55,7 +55,9 @@ type Querier interface {
 	// a client app. Written by the host only.
 	// origin must be a bare lowercase scheme://host[:port] (app_client_origins_origin_format
 	// CHECK, SQLSTATE 23514); a repeated (app, origin) violates
-	// app_client_origins_app_origin_uq (23505).
+	// app_client_origins_app_origin_uq (23505). http is permitted only for localhost,
+	// 127.0.0.1 and their subdomains under .localhost; https is required for every
+	// other host.
 	CreateAppClientOrigin(ctx context.Context, arg CreateAppClientOriginParams) (AppClientOrigin, error)
 	// Direct insert for challenges without a cooldown (login_handoff, step_up
 	// bound to a credential). binding_hash is the login_handoff verifier challenge;

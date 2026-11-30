@@ -33,3 +33,9 @@ architectural_impact: false
 - `model/migrations/sql/0100_baseline.sql` — `app_client_origins` and `app_client_origins_origin_format`.
 - `model/queries/app_client_origins.sql` — `CreateAppClientOrigin` query note.
 - `api/internal/integration/delegation_schema_integration_test.go` — `TestDelegationSchema_OriginCheck`.
+
+## Status
+
+Outcome: succeeded (2026-11-30). The `http` branch of `app_client_origins_origin_format` now accepts `localhost`, `127.0.0.1` and anchored `*.localhost` subdomains. The baseline comment and `CreateAppClientOrigin` query note state the rule, `model/db/` was regenerated, and `TestDelegationSchema_OriginCheck` covers the accepted and rejected inputs. Integration suite passed against an ephemeral postgres:16 container; `make lint` passed.
+
+Affected files: `model/migrations/sql/0100_baseline.sql`, `model/queries/app_client_origins.sql`, `model/db/app_client_origins.sql.go`, `model/db/querier.go`, `api/internal/integration/delegation_schema_integration_test.go`.

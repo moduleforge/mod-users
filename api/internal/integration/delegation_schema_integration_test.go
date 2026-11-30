@@ -389,6 +389,7 @@ func TestDelegationSchema_OriginCheck(t *testing.T) {
 	for _, ok := range []string{
 		"https://app.example.com", "https://app.example.com:8443", "https://localhost",
 		"http://localhost", "http://localhost:3000", "http://127.0.0.1:8080",
+		"http://app.localhost:3200", "http://localhost:3200", "http://a.b.localhost",
 	} {
 		if err := insert(ok); err != nil {
 			t.Errorf("origin %q refused: %v", ok, err)
@@ -399,7 +400,9 @@ func TestDelegationSchema_OriginCheck(t *testing.T) {
 		"*", "http://app.example.com", "http://localhost/", "https://app.example.com?x=1",
 		"https://app.example.com#f", "HTTPS://app.example.com", "https://App.example.com",
 		"app.example.com", "ftp://app.example.com", "https://", "http://localhost.evil.com",
-		"https://app.example.com\n",
+		"https://app.example.com\n", "http://evil.example", "http://evil.com.localhost.example",
+		"http://app.localhost/", "HTTP://app.localhost:3200", "http://APP.localhost:3200",
+		"http://LOCALHOST:3200", "http://127.0.0.1:8080/", "http://-a.localhost", "http://a..localhost",
 	} {
 		err := insert(bad)
 		if code, name := pgCode(err); code != "23514" || name != "app_client_origins_origin_format" {
