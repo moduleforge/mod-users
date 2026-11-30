@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 1
-    tasks_added: 1
+    tasks_added: 2
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -179,7 +179,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 1
+      tasks_added: 2
       remediates_phase: 2
       tasks:
         - number: 1
@@ -193,6 +193,20 @@ phases:
             - Mq2B
             - jk5G
             - 6fPo
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 2
+          slug: harden-delegated-child-schema
+          title: Harden Delegated Child Session Invariants And Queries
+          path: phase-08-remediation-01/002-harden-delegated-child-schema.md
+          done: false
+          tier: opus-med
+          findings:
+            - zVQt
+            - FVzZ
+            - PXcj
           git:
             branch: null
             commit: []
