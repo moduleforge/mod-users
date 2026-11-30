@@ -18,6 +18,36 @@ INSERT INTO mod_users.sessions (
 )
 RETURNING *;
 
+-- name: CreateDelegatedSession :one
+-- A delegated child session of a host session: parent_session_id names the
+-- parent and app_id is the client app. MF101 when the parent is missing, of
+-- another principal, itself a child or an impersonation, when the app is null
+-- or the parent's, or when expires_at is after the parent's. A second unrevoked
+-- child of the same (parent, app) violates sessions_live_child_per_app_uq
+-- (SQLSTATE 23505); the caller then reads the live child with
+-- GetLiveChildSession.
+INSERT INTO mod_users.sessions (
+    principal_id, app_id, acr, amr, auth_time, expires_at, parent_session_id
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+)
+RETURNING *;
+
+-- name: GetLiveChildSession :one
+-- The live (unrevoked, unexpired) delegated child of a parent for an app; no
+-- row when there is none.
+SELECT * FROM mod_users.sessions
+WHERE parent_session_id = @parent_session_id
+  AND app_id = @app_id
+  AND revoked_at IS NULL
+  AND expires_at > now();
+
+-- name: ListLiveChildSessions :many
+-- Every unrevoked delegated child of a parent, for the revocation cascade.
+SELECT * FROM mod_users.sessions
+WHERE parent_session_id = $1 AND revoked_at IS NULL
+ORDER BY id;
+
 -- name: GetSessionByUUID :one
 SELECT * FROM mod_users.sessions WHERE uuid = $1;
 
@@ -115,6 +145,17 @@ JOIN mod_users.credentials c ON c.id = f.credential_id
 JOIN mod_users.credential_kinds k ON k.kind = c.kind
 WHERE f.session_id = $1 AND c.revoked_at IS NULL
 ORDER BY k.amr;
+
+-- name: CopySessionFactors :many
+-- Copies every factor of a parent session to a child in one statement:
+-- credential ids, asserted_acr and verified_at are copied as they are (not
+-- reset to now), so the child's acr and auth time follow the parent's. MF101
+-- when a credential does not belong to the child's principal.
+INSERT INTO mod_users.session_factors (session_id, credential_id, asserted_acr, verified_at)
+SELECT @child_session_id::bigint, f.credential_id, f.asserted_acr, f.verified_at
+FROM mod_users.session_factors f
+WHERE f.session_id = @parent_session_id::bigint
+RETURNING *;
 
 -- ---------------------------------------------------------------------------
 -- Refresh lineages

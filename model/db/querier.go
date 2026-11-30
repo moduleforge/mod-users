@@ -12,6 +12,8 @@ import (
 )
 
 type Querier interface {
+	// Whether any app registered the origin, for the CORS allow-list.
+	AppClientOriginExists(ctx context.Context, origin string) (bool, error)
 	// Idempotent; an existing authorization is returned unchanged.
 	AuthorizeCredentialForParty(ctx context.Context, arg AuthorizeCredentialForPartyParams) (CredentialPartyAuthorization, error)
 	// First half of a primary switch; run SetIdentifierPrimary in the same
@@ -33,6 +35,11 @@ type Querier interface {
 	// replacement (same authorizer and time), skipping parties the replacement is
 	// already authorized for.
 	CopyCredentialPartyAuthorizations(ctx context.Context, arg CopyCredentialPartyAuthorizationsParams) (int64, error)
+	// Copies every factor of a parent session to a child in one statement:
+	// credential ids, asserted_acr and verified_at are copied as they are (not
+	// reset to now), so the child's acr and auth time follow the parent's. MF101
+	// when a credential does not belong to the child's principal.
+	CopySessionFactors(ctx context.Context, arg CopySessionFactorsParams) ([]SessionFactor, error)
 	// For the "last interactive credential" guard (409 users.last_credential).
 	CountActiveInteractiveCredentials(ctx context.Context, principalID int64) (int64, error)
 	// ---------------------------------------------------------------------------
@@ -43,6 +50,12 @@ type Querier interface {
 	// anon
 	// ---------------------------------------------------------------------------
 	CreateAnonCredential(ctx context.Context, arg CreateAnonCredentialParams) (CredAnon, error)
+	// Queries over mod_users.app_client_origins: the registered browser origins of
+	// a client app. Written by the host only.
+	// origin must be a bare lowercase scheme://host[:port] (app_client_origins_origin_format
+	// CHECK, SQLSTATE 23514); a repeated (app, origin) violates
+	// app_client_origins_app_origin_uq (23505).
+	CreateAppClientOrigin(ctx context.Context, arg CreateAppClientOriginParams) (AppClientOrigin, error)
 	// Direct insert for challenges without a cooldown (login_handoff, step_up
 	// bound to a credential). binding_hash is the login_handoff verifier challenge;
 	// NULL for every other kind.
@@ -63,12 +76,28 @@ type Querier interface {
 	// transaction. Invariants (kind allowed for the principal, default profile
 	// held) raise MF102.
 	CreateCredential(ctx context.Context, arg CreateCredentialParams) (Credential, error)
+	// A delegated child session of a host session: parent_session_id names the
+	// parent and app_id is the client app. MF101 when the parent is missing, of
+	// another principal, itself a child or an impersonation, when the app is null
+	// or the parent's, or when expires_at is after the parent's. A second unrevoked
+	// child of the same (parent, app) violates sessions_live_child_per_app_uq
+	// (SQLSTATE 23505); the caller then reads the live child with
+	// GetLiveChildSession.
+	CreateDelegatedSession(ctx context.Context, arg CreateDelegatedSessionParams) (Session, error)
 	// ---------------------------------------------------------------------------
 	// email_otp
 	// ---------------------------------------------------------------------------
 	// The identifier is required on creation (the column is nullable only so the
 	// row survives identifier removal as a revoked credential).
 	CreateEmailOTPCredential(ctx context.Context, arg CreateEmailOTPCredentialParams) (CredEmailOtp, error)
+	// Queries over mod_users.host_session_cookies: the SHA-256 digest of each host
+	// session's cookie value. The raw value is never stored or passed to the
+	// database.
+	// cookie_hash is the 32-byte SHA-256 digest of the cookie value. MF101 when the
+	// session is a child or an impersonation; a repeated digest violates
+	// host_session_cookies_hash_uq (23505) and a second row for a session its
+	// primary key.
+	CreateHostSessionCookie(ctx context.Context, arg CreateHostSessionCookieParams) (HostSessionCookie, error)
 	// Queries over mod_users.user_identifiers. value_canon is canonicalized by the
 	// caller (an email: trimmed and lowercased); the table checks it.
 	CreateIdentifier(ctx context.Context, arg CreateIdentifierParams) (UserIdentifier, error)
@@ -123,6 +152,7 @@ type Querier interface {
 	//      'provider_required', or 'acr_too_low';
 	//   5. 'not_held' for an unknown credential.
 	CredentialProfileAvailability(ctx context.Context, arg CredentialProfileAvailabilityParams) (string, error)
+	DeleteAppClientOrigin(ctx context.Context, arg DeleteAppClientOriginParams) (int64, error)
 	// Departure cleanup: removes the party authorizations of every credential held
 	// by the departing principal.
 	DeleteCredentialAuthorizationsForHolderParty(ctx context.Context, arg DeleteCredentialAuthorizationsForHolderPartyParams) (int64, error)
@@ -130,6 +160,7 @@ type Querier interface {
 	// Housekeeping: drops challenges expired before the cutoff.
 	DeleteExpiredChallenges(ctx context.Context, expiresAt pgtype.Timestamptz) (int64, error)
 	DeleteExpiredRefreshTokens(ctx context.Context, expiresAt pgtype.Timestamptz) (int64, error)
+	DeleteHostSessionCookie(ctx context.Context, sessionID int64) (int64, error)
 	// Fails with a foreign-key violation while a credential or challenge still
 	// binds the identifier; the caller revokes those first.
 	DeleteIdentifier(ctx context.Context, arg DeleteIdentifierParams) (int64, error)
@@ -156,6 +187,9 @@ type Querier interface {
 	// The resolver lookup (read-only; the active fingerprint index serves it).
 	GetActiveSSHKeyByFingerprint(ctx context.Context, fingerprintSha256 string) (GetActiveSSHKeyByFingerprintRow, error)
 	GetActiveUnboundPassword(ctx context.Context, principalID int64) (GetActiveUnboundPasswordRow, error)
+	// The registration of an origin for the app with the given slug; no row when
+	// the app does not exist or has not registered the origin.
+	GetAppClientOriginBySlug(ctx context.Context, arg GetAppClientOriginBySlugParams) (AppClientOrigin, error)
 	GetChallengeByUUID(ctx context.Context, argUuid uuid.UUID) (AuthChallenge, error)
 	GetCredentialByID(ctx context.Context, id int64) (Credential, error)
 	GetCredentialByUUID(ctx context.Context, argUuid uuid.UUID) (Credential, error)
@@ -163,6 +197,7 @@ type Querier interface {
 	GetCredentialByUUIDForUpdate(ctx context.Context, argUuid uuid.UUID) (Credential, error)
 	GetCredentialKind(ctx context.Context, kind string) (CredentialKind, error)
 	GetCredentialPartyAuthorization(ctx context.Context, arg GetCredentialPartyAuthorizationParams) (CredentialPartyAuthorization, error)
+	GetHostSessionCookieBySession(ctx context.Context, sessionID int64) (HostSessionCookie, error)
 	GetIdentifierByID(ctx context.Context, id int64) (UserIdentifier, error)
 	GetIdentifierByKindValue(ctx context.Context, arg GetIdentifierByKindValueParams) (UserIdentifier, error)
 	GetIdentifierByUUID(ctx context.Context, argUuid uuid.UUID) (UserIdentifier, error)
@@ -170,6 +205,12 @@ type Querier interface {
 	// verification. Subject columns match with NULLs equal (COALESCE to 0; ids are never 0),
 	// the form auth_challenges_cooldown_idx serves.
 	GetLatestOpenChallenge(ctx context.Context, arg GetLatestOpenChallengeParams) (AuthChallenge, error)
+	// The live (unrevoked, unexpired) delegated child of a parent for an app; no
+	// row when there is none.
+	GetLiveChildSession(ctx context.Context, arg GetLiveChildSessionParams) (Session, error)
+	// Resolves a host cookie digest to its host session only while that session is
+	// unrevoked and unexpired; no row otherwise.
+	GetLiveSessionByHostCookieHash(ctx context.Context, cookieHash []byte) (Session, error)
 	GetOIDCByCredentialID(ctx context.Context, credentialID int64) (CredOidc, error)
 	GetOIDCConfig(ctx context.Context) (GetOIDCConfigRow, error)
 	// Fetch one provider override row by id.
@@ -209,6 +250,7 @@ type Querier interface {
 	ListActiveCredentialsByPrincipal(ctx context.Context, principalID int64) ([]Credential, error)
 	ListActiveOIDCByPrincipal(ctx context.Context, principalID int64) ([]ListActiveOIDCByPrincipalRow, error)
 	ListActivePasswordsByPrincipal(ctx context.Context, principalID int64) ([]ListActivePasswordsByPrincipalRow, error)
+	ListAppClientOrigins(ctx context.Context, appID int64) ([]AppClientOrigin, error)
 	// Credentials confined to the party, for the confinement listing.
 	ListConfinedCredentialsByParty(ctx context.Context, confinedToPartyID pgtype.Int8) ([]Credential, error)
 	ListCredentialKinds(ctx context.Context) ([]CredentialKind, error)
@@ -220,6 +262,8 @@ type Querier interface {
 	// Batch form for directory lookups.
 	ListIdentifiersByUsers(ctx context.Context, userIds []int64) ([]UserIdentifier, error)
 	ListImpersonationChildren(ctx context.Context, impersonatorSessionID pgtype.Int8) ([]Session, error)
+	// Every unrevoked delegated child of a parent, for the revocation cascade.
+	ListLiveChildSessions(ctx context.Context, parentSessionID pgtype.Int8) ([]Session, error)
 	ListLiveSessionsByPrincipal(ctx context.Context, principalID int64) ([]Session, error)
 	ListManagedUsersByParty(ctx context.Context, managingPartyID pgtype.Int8) ([]User, error)
 	// Return every provider override row, sorted by id for stable output.

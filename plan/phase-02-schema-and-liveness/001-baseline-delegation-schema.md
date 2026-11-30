@@ -53,3 +53,12 @@ architectural_impact: true
 - After `app_client_origins` and the host-cookie storage.
 - After the queries and `sqlc generate`.
 - After the integration tests.
+
+## Status
+
+- Outcome: succeeded (2026-11-30).
+- Baseline: `sessions.parent_session_id`, its partial indexes, `sessions_delegation_not_impersonation`, the extended MF101 invariants, `mod_users.host_session_cookies` (SHA-256 digest per host session), `mod_users.app_client_origins` with `mod_users.app_client_origin_for_slug` in `model/migrations/sql/0100_baseline.sql`.
+- Queries: `model/queries/sessions.sql`, `model/queries/app_client_origins.sql`, `model/queries/host_session_cookies.sql`; `model/sqlc.yaml` renames; regenerated `model/db/`.
+- Tests: `api/internal/integration/delegation_schema_integration_test.go`.
+- Validation: grep and single-migration check, sqlc regeneration, `make build.model build.api`, `make test`, `make lint`, and the authz, config and integration suites against an ephemeral container all pass.
+- Decision: the host cookie digest lives in its own table because every session read selects whole rows; `login_handoff` needs no new column because the child session carries the app binding.
