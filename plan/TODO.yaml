@@ -197,7 +197,8 @@ phases:
             - 6fPo
           git:
             branch: plan/managed-login-auth-host-08-001
-            commit: []
+            commit:
+                - 0c6d1cf7
             merge: null
         - number: 2
           slug: harden-delegated-child-schema
