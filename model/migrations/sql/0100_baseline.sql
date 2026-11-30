@@ -33,8 +33,9 @@
 -- call run with the owner's privileges inside them. Each carries a comment
 -- stating what it can reveal: session_liveness answers only for a caller that
 -- presents a session's 128-bit uuid, and owning_party_gate answers one
--- boolean, whether a session whose principal holds the given profile (or a
--- credential) meets a party's authentication policy. This file revokes
+-- boolean, whether a live session, or an unrevoked and unexpired credential,
+-- whose principal holds the given profile (for an impersonation session, only
+-- its impersonated profile) meets a party's authentication policy. This file revokes
 -- EXECUTE from PUBLIC on both DEFINER functions right after each CREATE and
 -- issues no GRANT: the composing host owns privileges, and grants EXECUTE on
 -- both DEFINER functions, and on every INVOKER wrapper that calls them
@@ -1933,10 +1934,16 @@ $$;
 -- p_credential_id with its kind's base_acr, and the result is
 -- party_policy_gate_for(...) = 'available': a profile_policy_confirmations row
 -- for (p_profile_id, p_party_id) exempts the credential rule only, never
--- min_acr. An unknown session, a session whose principal does not hold
--- p_profile_id (an impersonation session's principal holds its
--- impersonated_profile_id), a revoked or unknown credential, or neither id
--- fails closed (false): this function never exempts any context itself. The
+-- min_acr. The session or credential must be live and held: an unknown,
+-- revoked or expired session, a delegated child or impersonation whose parent
+-- session is revoked or expired, a session whose principal does not hold
+-- p_profile_id, an impersonation session asked about any profile but its
+-- impersonated_profile_id, an unknown, revoked or expired credential, a
+-- credential whose principal does not hold p_profile_id, or neither id fails
+-- closed (false): this function never exempts any context itself. Profile
+-- availability (the acting profile's status, its own party's policy) is left
+-- out on purpose: session_liveness and credential_liveness apply it per
+-- request, and this function answers only the owning party's policy. The
 -- engine (gated() and access_row_permitted) skips the gate only for a marked
 -- system actor that carries no session and no credential; every other context,
 -- including a marked one that carries either, reaches this function.
@@ -1985,15 +1992,27 @@ BEGIN
   END IF;
 
   IF p_session_id IS NOT NULL THEN
-    -- WHY: the gate is reachable with any session id, and a session's factors
-    -- speak only for the profiles its principal holds. IMPLIES: an unknown
-    -- session, or one whose principal does not hold p_profile_id, fails closed
-    -- before any factor is read; an impersonation session passes for its
-    -- impersonated_profile_id, which its principal holds (invariant 3).
+    -- WHY: the gate is reachable with any session id, a session's factors
+    -- speak only for the profiles its principal holds, and an ended session
+    -- speaks for none. IMPLIES: the session must be one session_liveness
+    -- accepts on its session clauses before any factor is read: known,
+    -- unrevoked and unexpired, its principal holding p_profile_id, and, for an
+    -- impersonation (impersonator_session_id) or a delegated child
+    -- (parent_session_id), a parent that is itself unrevoked and unexpired.
+    -- An impersonation session answers only for its impersonated_profile_id
+    -- (its principal holds that profile, invariant 3, but may hold others it
+    -- does not act as). A parent row that is missing leaves parent.expires_at
+    -- NULL, which fails the clause.
     IF NOT EXISTS (
       SELECT 1 FROM mod_users.sessions s
         JOIN public.profiles p ON p.holder_id = s.principal_id
+        LEFT JOIN mod_users.sessions parent
+          ON parent.id = COALESCE(s.impersonator_session_id, s.parent_session_id)
        WHERE s.id = p_session_id AND p.entity_id = p_profile_id
+         AND s.revoked_at IS NULL AND s.expires_at > now()
+         AND (s.impersonator_session_id IS NULL OR s.impersonated_profile_id = p_profile_id)
+         AND (COALESCE(s.impersonator_session_id, s.parent_session_id) IS NULL
+              OR (parent.revoked_at IS NULL AND parent.expires_at > now()))
     ) THEN
       RETURN false;
     END IF;
@@ -2023,12 +2042,21 @@ BEGIN
       RETURN false;
     END IF;
   ELSIF p_credential_id IS NOT NULL THEN
+    -- WHY: the gate is reachable with any credential id, and a credential
+    -- speaks only for the profiles its principal holds, and only while
+    -- credential_liveness would accept it. IMPLIES: a revoked, expired or
+    -- unknown credential, or one whose principal does not hold p_profile_id,
+    -- reaches NOT FOUND and fails closed.
     SELECT ARRAY[c.id], k.base_acr
       INTO v_credential_ids, v_acr
       FROM mod_users.credentials c
       JOIN mod_users.credential_kinds k ON k.kind = c.kind
      WHERE c.id = p_credential_id
-       AND c.revoked_at IS NULL;
+       AND c.revoked_at IS NULL
+       AND (c.expires_at IS NULL OR c.expires_at > now())
+       AND EXISTS (
+         SELECT 1 FROM public.profiles p
+          WHERE p.entity_id = p_profile_id AND p.holder_id = c.principal_id);
     IF NOT FOUND THEN
       RETURN false;
     END IF;
@@ -2071,11 +2099,14 @@ $$;
 -- reveal to its caller is one boolean: whether the factors of session
 -- p_session_id (or the credential p_credential_id) and that session's stored
 -- acr meet the authentication policy of the gate parties for p_profile_id.
--- Where a restrictive policy applies, a session id that is unknown or whose
--- principal does not hold p_profile_id answers false, so a probe that guesses
--- session ids learns at most whether a session of that profile's holder
--- exists and meets the policy. It reveals no session row, no factor list and
--- no liveness.
+-- It answers only for a live session (unrevoked, unexpired, and with a live
+-- parent when it is a delegated child or an impersonation), or an unrevoked,
+-- unexpired credential, whose principal holds p_profile_id, and for an
+-- impersonation session only when p_profile_id is its impersonated profile.
+-- Where a restrictive policy applies, any other session or credential id
+-- answers false, so a probe that guesses ids learns at most whether a live
+-- session or credential of that profile's holder exists and meets the
+-- policy. It reveals no session row and no factor list.
 --
 -- EXECUTE is revoked from PUBLIC right after the CREATE. A composing host
 -- grants EXECUTE on it, and on every INVOKER wrapper that calls it

@@ -29,6 +29,13 @@ architectural_impact: false
 difficulty: opus-med
 tier: opus-med
 
+## Status
+
+- Outcome: succeeded (2026-11-30).
+- Validation: the extended `TestDefinerLiveness_RestrictedAppRole` passed (credential holder binding; revoked and expired sessions; an impersonation asked about a profile other than its impersonated profile; an impersonation whose impersonator session is revoked; delegated children of a revoked or an expired parent; live controls return true). The full integration suites (`authz`, `config`, `integration`) passed on an ephemeral `postgres:16` container. `make test` and `make lint` passed.
+- Affected files: `model/migrations/sql/0100_baseline.sql`, `api/internal/integration/definer_liveness_integration_test.go`, `AGENTS.md`, `docs/architecture.md`.
+- Decisions: the session-branch liveness clause also requires a live impersonator session for an impersonation, so that it matches `session_liveness`. The credential branch also refuses an expired credential, so that it matches `credential_liveness`. The function comment explains why profile availability is left out: the per-request liveness functions apply it.
+
 ## References
 
 - Finding `ykDw` in this plan's `plan/findings.yaml`.
