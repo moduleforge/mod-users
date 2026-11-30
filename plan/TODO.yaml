@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 1
-    tasks_added: 0
+    tasks_added: 1
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -178,5 +178,22 @@ phases:
       slug: remediation-01
       title: Remediation Round 1
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 2
-      tasks: []
+      tasks:
+        - number: 1
+          slug: narrow-definer-gate-oracle
+          title: Revoke Public Execute On Definer Functions And Bind Gate Session To Profile Holder
+          path: phase-08-remediation-01/001-narrow-definer-gate-oracle.md
+          done: false
+          tier: opus-med
+          findings:
+            - 4S9g
+            - Mq2B
+            - jk5G
+            - 6fPo
+          git:
+            branch: null
+            commit: []
+            merge: null
