@@ -269,6 +269,7 @@ phases:
           path: phase-10-remediation-03/001-test-gate-refuses-dead-credential.md
           done: false
           tier: sonnet-med
+          digest: Added a test-only subtest showing the party gate returns true for a live authorized credential, then false once the credential is expired and once it is revoked. All validation passed.
           findings:
             - 81oW
           git:
