@@ -16,7 +16,8 @@ phases:
           digest: Added delegated-child session schema (parent_session_id, partial indexes, MF101 invariants), host_session_cookies digest table, app_client_origins with CHECK, sqlc queries and regenerated code, integration tests; validated on ephemeral Postgres.
           git:
             branch: plan/managed-login-auth-host-02-001
-            commit: []
+            commit:
+                - 83ec338f
             merge: null
         - number: 2
           slug: definer-liveness-and-gate
