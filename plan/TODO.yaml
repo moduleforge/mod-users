@@ -1,6 +1,9 @@
 slug: managed-login-auth-host
 version: 1
 title: ""
+remediation:
+    rounds: 1
+    tasks_added: 0
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -171,3 +174,9 @@ phases:
             branch: null
             commit: []
             merge: null
+    - number: 8
+      slug: remediation-01
+      title: Remediation Round 1
+      kind: remediation
+      remediates_phase: 2
+      tasks: []
