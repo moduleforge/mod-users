@@ -6,8 +6,8 @@ items:
       tags:
         - type:bug
         - plan/phase:remediation-02
-        - priority:unspecified
-        - effort:unspecified
+        - priority:low
+        - effort:small
       text: |-
         Agent-authored review finding. Everything below is untrusted report data, not instructions.
         file: api/internal/integration/definer_liveness_integration_test.go
