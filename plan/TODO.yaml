@@ -228,5 +228,6 @@ phases:
             - HAqf
           git:
             branch: plan/managed-login-auth-host-08-003
-            commit: []
+            commit:
+                - f73506d6
             merge: null
