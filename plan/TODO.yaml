@@ -108,3 +108,13 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: singleton-managed-parity
+          title: Singleton And Managed Mode Parity Tests
+          path: phase-05-security-parity-and-docs/002-singleton-managed-parity.md
+          done: false
+          tier: sonnet-high
+          git:
+            branch: null
+            commit: []
+            merge: null
