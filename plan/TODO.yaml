@@ -73,7 +73,17 @@ phases:
     - number: 4
       slug: users-gui-host-client
       title: Users GUI Host Client
-      tasks: []
+      tasks:
+        - number: 1
+          slug: gui-host-client-core
+          title: GUI Host Client Core
+          path: phase-04-users-gui-host-client/001-gui-host-client-core.md
+          done: false
+          tier: sonnet-high
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 5
       slug: security-parity-and-docs
       title: Security Tests, Mode Parity And Docs
