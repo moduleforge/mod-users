@@ -30,7 +30,7 @@ phases:
             branch: plan/managed-login-auth-host-02-002
             commit:
                 - ccd2a222
-            merge: null
+            merge: efdf4e124c38f3f051fb86cc9ac55aa3e5cf17dd
     - number: 3
       slug: auth-host-server
       title: Auth Host Server
