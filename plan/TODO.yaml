@@ -37,6 +37,7 @@ phases:
     - number: 3
       slug: auth-host-server
       title: Auth Host Server
+      diff_base: 644126a2bb9df57b247350491a7b81b278de5070
       tasks:
         - number: 1
           slug: host-config-discovery-remote-mounting
