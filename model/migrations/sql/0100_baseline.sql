@@ -819,10 +819,13 @@ CREATE INDEX credential_party_authorizations_party_id_idx
 -- whose parent_session_id names the host session it was delegated from. It
 -- never nests (the parent has no parent) and is never delegated from or into an
 -- impersonation, its app differs from its parent's, and it expires no later
--- than its parent. At most one unrevoked child exists per (parent, app)
--- (sessions_live_child_per_app_uq, which the service maps to "reuse the existing
--- child"). parent_session_id is RESTRICT: a parent is revoked, never deleted,
--- while a child references it.
+-- than its parent. It is created only under a live parent (unrevoked and
+-- unexpired) and never with an acr above its parent's. At most one unrevoked
+-- child exists per (parent, app) (sessions_live_child_per_app_uq, which the
+-- service maps to "reuse the existing child"); CreateDelegatedSession first
+-- revokes an unrevoked but expired child of the pair with the reason
+-- 'expired', so the app opens again while the parent lives. parent_session_id
+-- is RESTRICT: a parent is revoked, never deleted, while a child references it.
 --
 -- Database invariants (SQLSTATE MF101):
 --   1. a session's principal is a user (service accounts authenticate only
@@ -836,10 +839,13 @@ CREATE INDEX credential_party_authorizations_party_id_idx
 --      (session_factors_validate);
 --   6. a delegated child's parent exists, has the same principal, has no
 --      parent_session_id (no nesting) and no impersonator_session_id (no
---      delegation from an impersonation); the child has a non-null app_id that
+--      delegation from an impersonation), and on insert is unrevoked and
+--      unexpired (read FOR SHARE, so a concurrent revocation of the parent
+--      serializes with the insert); the child has a non-null app_id that
 --      differs from the parent's, is not itself an impersonation (also the
---      sessions_delegation_not_impersonation CHECK), and has
---      expires_at <= the parent's on insert and on every expires_at update;
+--      sessions_delegation_not_impersonation CHECK), has an acr no higher
+--      than the parent's on insert, and has expires_at <= the parent's on
+--      insert and on every expires_at update;
 --   7. host_session_cookies rows belong to a host session, one with neither a
 --      parent_session_id nor an impersonator_session_id
 --      (host_session_cookies_check_session).
@@ -858,7 +864,8 @@ CREATE TABLE mod_users.sessions (
   impersonation_reason    TEXT,
   revoke_reason           TEXT CHECK (revoke_reason IN (
                             'logout', 'admin', 'credential_revoked', 'principal_disabled',
-                            'refresh_reuse', 'impersonation_ended', 'parent_revoked', 'profile_ended')),
+                            'refresh_reuse', 'impersonation_ended', 'parent_revoked', 'profile_ended',
+                            'expired')),
   revoked_at              TIMESTAMPTZ,
   created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at              TIMESTAMPTZ NOT NULL,
@@ -956,9 +963,15 @@ BEGIN
       RAISE EXCEPTION 'sessions: a delegated child session cannot also be an impersonation'
         USING ERRCODE = 'MF101';
     END IF;
-    SELECT parent.* INTO v_parent FROM mod_users.sessions parent WHERE parent.id = NEW.parent_session_id;
+    SELECT parent.* INTO v_parent FROM mod_users.sessions parent
+     WHERE parent.id = NEW.parent_session_id
+       FOR SHARE;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'sessions: parent session % does not exist', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF v_parent.revoked_at IS NOT NULL OR v_parent.expires_at <= now() THEN
+      RAISE EXCEPTION 'sessions: parent session % is revoked or expired', NEW.parent_session_id
         USING ERRCODE = 'MF101';
     END IF;
     IF v_parent.principal_id IS DISTINCT FROM NEW.principal_id THEN
@@ -979,6 +992,10 @@ BEGIN
     END IF;
     IF NEW.app_id IS NOT DISTINCT FROM v_parent.app_id THEN
       RAISE EXCEPTION 'sessions: a delegated child session has an app different from its parent session %', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF NEW.acr > v_parent.acr THEN
+      RAISE EXCEPTION 'sessions: a delegated child session cannot have an acr above its parent session %', NEW.parent_session_id
         USING ERRCODE = 'MF101';
     END IF;
     IF NEW.expires_at > v_parent.expires_at THEN

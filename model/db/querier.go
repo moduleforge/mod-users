@@ -37,7 +37,8 @@ type Querier interface {
 	CopyCredentialPartyAuthorizations(ctx context.Context, arg CopyCredentialPartyAuthorizationsParams) (int64, error)
 	// Copies every factor of a parent session to a child in one statement:
 	// credential ids, asserted_acr and verified_at are copied as they are (not
-	// reset to now), so the child's acr and auth time follow the parent's. MF101
+	// reset to now), so the child's acr and auth time follow the parent's. Copies
+	// nothing unless the child's parent_session_id is the source session. MF101
 	// when a credential does not belong to the child's principal.
 	CopySessionFactors(ctx context.Context, arg CopySessionFactorsParams) ([]SessionFactor, error)
 	// For the "last interactive credential" guard (409 users.last_credential).
@@ -77,12 +78,18 @@ type Querier interface {
 	// held) raise MF102.
 	CreateCredential(ctx context.Context, arg CreateCredentialParams) (Credential, error)
 	// A delegated child session of a host session: parent_session_id names the
-	// parent and app_id is the client app. MF101 when the parent is missing, of
-	// another principal, itself a child or an impersonation, when the app is null
-	// or the parent's, or when expires_at is after the parent's. A second unrevoked
-	// child of the same (parent, app) violates sessions_live_child_per_app_uq
-	// (SQLSTATE 23505); the caller then reads the live child with
-	// GetLiveChildSession.
+	// parent and app_id is the client app. MF101 when the parent is missing,
+	// revoked or expired, of another principal, itself a child or an
+	// impersonation, when the app is null or the parent's, when acr is above the
+	// parent's, or when expires_at is after the parent's.
+	// In the same statement, before the insert, an unrevoked child of the same
+	// (parent, app) whose expires_at has passed is revoked with the reason
+	// 'expired': it holds the sessions_live_child_per_app_uq slot but is not live,
+	// so the app opens again with a fresh child while the parent lives. A second
+	// live child of the same (parent, app) still violates
+	// sessions_live_child_per_app_uq (SQLSTATE 23505); the caller then reads the
+	// live child with GetLiveChildSession. The insert's WHERE reads
+	// expired_children so the revocation completes before the row is inserted.
 	CreateDelegatedSession(ctx context.Context, arg CreateDelegatedSessionParams) (Session, error)
 	// ---------------------------------------------------------------------------
 	// email_otp
@@ -205,8 +212,8 @@ type Querier interface {
 	// verification. Subject columns match with NULLs equal (COALESCE to 0; ids are never 0),
 	// the form auth_challenges_cooldown_idx serves.
 	GetLatestOpenChallenge(ctx context.Context, arg GetLatestOpenChallengeParams) (AuthChallenge, error)
-	// The live (unrevoked, unexpired) delegated child of a parent for an app; no
-	// row when there is none.
+	// The live (unrevoked, unexpired) delegated child of a live parent for an app;
+	// no row when there is none or when the parent is revoked or expired.
 	GetLiveChildSession(ctx context.Context, arg GetLiveChildSessionParams) (Session, error)
 	// Resolves a host cookie digest to its host session only while that session is
 	// unrevoked and unexpired; no row otherwise.
@@ -262,8 +269,10 @@ type Querier interface {
 	// Batch form for directory lookups.
 	ListIdentifiersByUsers(ctx context.Context, userIds []int64) ([]UserIdentifier, error)
 	ListImpersonationChildren(ctx context.Context, impersonatorSessionID pgtype.Int8) ([]Session, error)
-	// Every unrevoked delegated child of a parent, for the revocation cascade.
+	// Every unrevoked delegated child of a parent.
 	ListLiveChildSessions(ctx context.Context, parentSessionID pgtype.Int8) ([]Session, error)
+	// Unrevoked, unexpired sessions; a delegated child whose parent is revoked or
+	// expired is not live (as in session_liveness) and is left out.
 	ListLiveSessionsByPrincipal(ctx context.Context, principalID int64) ([]Session, error)
 	ListManagedUsersByParty(ctx context.Context, managingPartyID pgtype.Int8) ([]User, error)
 	// Return every provider override row, sorted by id for stable output.
@@ -303,6 +312,10 @@ type Querier interface {
 	ProfileGate(ctx context.Context, arg ProfileGateParams) (string, error)
 	// Idempotent guard: only an unrevoked credential is revoked (no row otherwise).
 	RevokeCredential(ctx context.Context, arg RevokeCredentialParams) (Credential, error)
+	// The revocation cascade: revokes the unrevoked delegated children of one
+	// parent session in one statement and returns them. Children of any other
+	// parent are untouched.
+	RevokeDelegatedChildren(ctx context.Context, arg RevokeDelegatedChildrenParams) ([]Session, error)
 	// Ends the impersonation sessions started from a parent session.
 	RevokeImpersonationChildren(ctx context.Context, arg RevokeImpersonationChildrenParams) ([]Session, error)
 	// Only an unrevoked session is revoked (no row otherwise).

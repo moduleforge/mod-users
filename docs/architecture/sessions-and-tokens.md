@@ -31,7 +31,7 @@ A sign-in creates one `mod_users.sessions` row for a `user` principal (service a
 | `principal_id`, `app_id` | Who signed in, and the app the session was started for (null when none). Neither can change |
 | `acr`, `amr`, `auth_time` | The session's assurance, see the next section |
 | `created_at`, `last_seen_at`, `expires_at` | The absolute lifetime is `AUTH_SESSION_MAX_AGE` (default 720 hours) from creation |
-| `revoked_at`, `revoke_reason` | Set once on revocation. Reasons: `logout`, `admin`, `credential_revoked`, `principal_disabled`, `refresh_reuse`, `impersonation_ended`, `parent_revoked`, `profile_ended` |
+| `revoked_at`, `revoke_reason` | Set once on revocation. Reasons: `logout`, `admin`, `credential_revoked`, `principal_disabled`, `refresh_reuse`, `impersonation_ended`, `parent_revoked`, `profile_ended`, `expired` |
 | `impersonator_session_id`, `impersonated_profile_id`, `impersonator_profile_id`, `impersonation_reason` | Set together for an impersonation child session, null together otherwise (see [Impersonation sessions](#impersonation-sessions)) |
 
 The credentials that authenticated the session are its **factors** (`mod_users.session_factors`, one row per credential, whose principal must equal the session's principal). Each tab's refresh tokens live in `mod_users.session_refresh_tokens` (see [Refresh lineages](#refresh-lineages)).
@@ -44,6 +44,7 @@ A session ends in one of these ways, each recorded as a revoke reason and as a `
 - a spent refresh token is presented again: `refresh_reuse`;
 - it is an impersonation session of a profile that then ends: `profile_ended`;
 - it is an impersonation session that is ended, or whose administrator session ended: `impersonation_ended`, `parent_revoked`.
+- it is a delegated child session past its `expires_at` whose app is opened again under the same live parent session: `expired`.
 
 Revocation is never cached or delayed: the next request on any access token of the session fails [liveness](#per-request-liveness), whatever the token's own expiry says.
 
