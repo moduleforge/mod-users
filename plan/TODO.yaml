@@ -14,3 +14,7 @@ phases:
       slug: users-gui-host-client
       title: Users GUI Host Client
       tasks: []
+    - number: 5
+      slug: security-parity-and-docs
+      title: Security Tests, Mode Parity And Docs
+      tasks: []
