@@ -4,7 +4,9 @@
 
 ## Purpose and scope
 
-Implement the host cookie (user decision D1) exactly as the host-cookie section of `docs/mf-standards/architecture/auth-host-design.md` specifies, so the host's `AuthorizePage` can find the live host session when no host tab holds a token. This is a deliberate, recorded deviation from mod-users' bearer-only, no-authentication-cookie contract and a **security-review item**. Implementation task.
+Implement the host cookie (user decision D1) exactly as the host-cookie section of `docs/mf-standards/architecture/auth-host-design.md` specifies, so the host's `AuthorizePage` can find the live host session when no host tab holds a token. The cookie makes single sign-on durable across all managed apps (sign in once at the host; any managed app, in any tab or after every host tab is closed, gets its delegated child session with no re-login). It is a **security-review item**. Implementation task.
+
+Deployment premise: the host's GUI and API are served from one origin by a front door routing by URL path (API paths to the API service, everything else to the GUI service, GUI at `/`; separate services; no `/gui` prefix). The cookie is therefore a same-origin, first-party cookie for authorize and logout, and `SameSite=Lax` or `Strict` works without credentialed CORS.
 
 ## Requirements
 
@@ -13,9 +15,10 @@ Implement the host cookie (user decision D1) exactly as the host-cookie section 
 3. **Read** only by `POST /v1/session/authorize` and the logout endpoint the contract doc names, through code confined to those handlers or a middleware mounted on exactly those paths. On authorize, the cookie is used only when no bearer is presented, and only to locate a live, host-audience, non-delegated, non-impersonation session, which then goes through the same checks as a bearer-authenticated authorize. A cookie never yields an access token for the host, never authenticates any other route, and a bearer always takes precedence.
 4. **CSRF**: authorize-by-cookie relies on PKCE plus `state` (an authorize triggered cross-site yields a code only the client tab's verifier can redeem). Add whatever the contract doc additionally requires (for example an `Origin` or `Sec-Fetch-Site` check that the authorize request comes from the host GUI origin, or `SameSite=Strict`). A state-changing cookie-authenticated request from a foreign origin is refused.
 5. **Clear** on host logout (`Max-Age=0` with matching attributes) and revoke the reference server-side; a reference whose session is revoked or expired resolves to nothing. Child (in-app) logout does not clear it.
-6. **CORS**: if the host GUI and API are different origins, the cookie-carrying authorize call needs credentialed CORS for exactly the host GUI origin on exactly that path; implement only what the contract doc's origin model requires and never credentialed CORS for client origins.
-7. GUI side is not in this task, but expose what the GUI needs (for example authorize accepting `credentials: 'include'` from the host GUI) and document the request shape in `api/openapi.yaml`.
-8. **Tests**: handler and integration tests for: cookie attributes on set and on clear (assert every attribute); authorize with cookie only succeeds for a live host session; with a revoked, expired, delegated or impersonation session it is refused; the cookie is ignored on every other route (for example `/v1/me`, `/v1/session/switch`) and never yields an access token; bearer precedence; logout clears it; remote mode never sets it; the CSRF check refuses a foreign-origin request.
+6. **No credentialed CORS**: because the host GUI and API are one origin, authorize and logout are same-origin requests (`credentials: 'same-origin'` from the GUI) and need no CORS change. Do not add credentialed CORS for the host GUI origin or any client origin. If the contract doc's origin model demands it anyway, halt and report.
+6a. **Cookie scoping across hosts on one hostname**: cookies ignore ports, so a host on `localhost:3200` and other hosts or apps on other `localhost` ports would share a host-only cookie jar. The cookie name and `Path` must be scoped so one host's cookie can never be read by, overwritten by or cleared by another host or app on the same hostname with a different port, per the contract doc. Implement what the contract doc specifies (for example a per-host name derived from the host's slug or origin, and the `Path` scoping of requirement 1), and document that local runs use distinct hostnames per host (for example `mfmanager.localhost`) or rely on that name and `Path` scoping; if the contract doc does not settle this, halt and report the question. `__Host-` prefixes need `Secure` and `Path=/`, so use them only if consistent with the endpoint-scoped `Path`.
+7. GUI side is not in this task, but expose what the GUI needs (authorize and logout accept the same-origin cookie, sent by the GUI with `credentials: 'same-origin'`) and document the request shape in `api/openapi.yaml`.
+8. **Tests**: handler and integration tests for: cookie attributes on set and on clear (assert every attribute); authorize with cookie only succeeds for a live host session; with a revoked, expired, delegated or impersonation session it is refused; the cookie is ignored on every other route (for example `/v1/me`, `/v1/session/switch`) and never yields an access token; bearer precedence; logout clears it; remote mode never sets it; the CSRF check refuses a foreign-origin request; **hostname/port scoping**: two hosts configured on the same hostname with different ports (for example `localhost:3200` and `localhost:3300`) do not read, overwrite or clear each other's cookie (distinct names and/or `Path` as implemented), a cookie set for one host's name is ignored by another host's authorize and logout, and the cookie name and `Path` asserted in the attribute tests are the scoped ones; a same-origin authorize with the cookie succeeds with no CORS headers involved.
 
 ## Validation
 
@@ -34,7 +37,7 @@ architectural_impact: true
 
 ## References
 
-- [Auth host design note](../notes/auth-host-design.md) — D1.
+- [Auth host design note](../notes/auth-host-design.md) — D1 and the same-origin deployment decision.
 - `docs/mf-standards/architecture/auth-host-design.md` — the host-cookie rules.
 - `api/internal/auth/oidc_cookie_path.go`, `api/internal/config/cookie_path.go`, `docs/cookie-path.md` — the existing cookie pattern.
 - `api/internal/handlers/session/handler.go`, `api/internal/handlers/auth/login.go`, `api/internal/handlers/auth/token.go`.

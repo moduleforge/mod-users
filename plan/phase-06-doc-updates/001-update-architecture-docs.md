@@ -18,19 +18,20 @@ Update the architecture and spec docs to reflect the auth-host changes this plan
   - `plan/phase-04-users-gui-host-client/001-gui-host-client-core.md`
   - `plan/phase-04-users-gui-host-client/002-authorize-and-callback-pages.md`
 - Files to review and update where needed:
-  - `docs/architecture.md` (overview, data model and the "Everything is `mod_users`" / `SECURITY INVOKER` paragraph, API layer table, authentication flow, GUI component library, key decisions: add decisions for the auth host, delegation, DEFINER entry points, dynamic CORS and the host cookie exception, and revise D18 and D25 where they now read incompletely)
+  - `docs/architecture.md` (overview, data model and the "Everything is `mod_users`" / `SECURITY INVOKER` paragraph, API layer table, authentication flow, GUI component library, key decisions: add decisions for the auth host, delegation, DEFINER entry points, dynamic CORS and the host session cookie, written as the current model with no deviation or exception framing, and revise D18 and D25 where they now read incompletely)
   - `docs/mod-users-spec.md` (found via the `docs/*-spec.md` glob)
   - `docs/architecture/sessions-and-tokens.md`
 - `role_doc: plugins/flow/roles/architect-backend.md`
 - Procedure: `plugins/flow/task-procedures/update-architecture-docs/SKILL.md`.
 - The architect writes durable content into the project docs (architecture and spec files) and never links or names the plan task documents listed above. Those documents are inputs, not content to reproduce.
-- The previous phase's docs task already edited the spec and sessions-and-tokens; this review confirms consistency with the shipped code and fills gaps rather than rewriting.
+- The previous phase's docs tasks already edited the spec and sessions-and-tokens, and the contract-language task already reworded the bearer-only and no-authentication-cookie passages; this review confirms consistency with the shipped code and fills gaps rather than rewriting, and does not redo that rewording. If it finds a remaining passage that contradicts the host-cookie model, it fixes it in the same current-model wording.
 
 ## Validation
 
 - `docs/architecture.md`, `docs/mod-users-spec.md` and `docs/architecture/sessions-and-tokens.md` were each reviewed; the report lists, per file, whether it changed and what.
 - `grep -n "auth host\|authorization host\|parent_session_id" docs/architecture.md` matches.
 - `grep -rn -E "plan/|phase-0" docs/architecture.md docs/mod-users-spec.md docs/architecture/sessions-and-tokens.md` returns nothing.
+- `grep -niE "deviation|exception|previously|used to|no longer|was bearer-only" docs/architecture.md docs/mod-users-spec.md docs/architecture/sessions-and-tokens.md` shows no hit about the cookie or the bearer contract.
 - The link-chain check passes for the edited files with an empty plan-links section.
 
 ## Metadata
