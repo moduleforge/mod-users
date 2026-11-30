@@ -16,6 +16,9 @@ package integration
 //
 //	restricted role: liveness, gate, row filter, parent revoked/expired   TestDefinerLiveness_RestrictedAppRole
 //	gate refuses a session whose principal does not hold the profile       TestDefinerLiveness_RestrictedAppRole
+//	gate refuses another principal's credential for the profile            TestDefinerLiveness_RestrictedAppRole
+//	gate refuses a revoked or expired session, or a child of an ended parent TestDefinerLiveness_RestrictedAppRole
+//	gate answers an impersonation only for its impersonated profile        TestDefinerLiveness_RestrictedAppRole
 //	USAGE without EXECUTE is refused on both DEFINER functions            TestDefinerLiveness_NoExecuteRefused
 
 import (
@@ -178,8 +181,38 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 	app1 := newRestrictedAppPool(t, true)
 
 	// A second user's profile: the session above belongs to user, whose
-	// principal does not hold it.
-	otherProfile := env.personalProfileID(t, env.principalID(t, env.register(t).Email))
+	// principal does not hold it. The second user's password credential is
+	// authorized for authorizedParty too, so the gate can refuse it for
+	// user's profile only on the holder check.
+	otherUser := env.principalID(t, env.register(t).Email)
+	otherProfile := env.personalProfileID(t, otherUser)
+	otherCred := env.scanInt64(t, "second password credential",
+		`SELECT id FROM mod_users.credentials WHERE principal_id = $1 AND kind = 'password'`, otherUser)
+	env.exec(t, "authorize second credential",
+		`INSERT INTO mod_users.credential_party_authorizations (credential_id, party_id, authorized_by_profile_id)
+		 VALUES ($1, $2, $3)`, otherCred, authorizedParty, otherProfile)
+
+	// gateFor runs owning_party_gate as the app role for profile p with
+	// session s (0 for none) or credential c (0 for none), gated by owner only.
+	gateFor := func(t *testing.T, p, s, c, owner int64) bool {
+		t.Helper()
+		var ok bool
+		if err := app1.QueryRow(ctx,
+			`SELECT mod_users.owning_party_gate($1::bigint, $2::bigint, $3::bigint, NULL, $4::bigint)`,
+			p, s, c, owner).Scan(&ok); err != nil {
+			t.Fatalf("owning_party_gate as the app role: %v", err)
+		}
+		return ok
+	}
+	// sessionWithFactor inserts, as the owner, a host session of principal
+	// with credential as its factor.
+	sessionWithFactor := func(t *testing.T, principal, credential int64) int64 {
+		t.Helper()
+		id := env.mustInsertSessionRow(t, principal, 0, 0, time.Hour)
+		env.exec(t, "session factor",
+			`INSERT INTO mod_users.session_factors (session_id, credential_id) VALUES ($1, $2)`, id, credential)
+		return id
+	}
 
 	liveness := func(t *testing.T, sessionUUID string) (status string, impersonator *int64) {
 		t.Helper()
@@ -314,11 +347,75 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 		}
 	})
 
+	t.Run("gate binds a credential to the profile's holder", func(t *testing.T) {
+		if !gateFor(t, profile, 0, cred, authorizedParty) {
+			t.Error("gate with the holder's own authorized credential = false, want true")
+		}
+		if gateFor(t, profile, 0, otherCred, authorizedParty) {
+			t.Error("gate with another principal's authorized credential = true, want false")
+		}
+		if !gateFor(t, otherProfile, 0, otherCred, authorizedParty) {
+			t.Error("gate with the second holder's own authorized credential = false, want true")
+		}
+	})
+
+	t.Run("gate refuses a session that is not live", func(t *testing.T) {
+		live := sessionWithFactor(t, user, cred)
+		if !gateFor(t, profile, live, 0, authorizedParty) {
+			t.Fatal("gate with a live qualifying session = false, want true")
+		}
+
+		revoked := sessionWithFactor(t, user, cred)
+		env.exec(t, "revoke session",
+			`UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, revoked)
+		if gateFor(t, profile, revoked, 0, authorizedParty) {
+			t.Error("gate with a revoked session of the holder = true, want false")
+		}
+
+		expired := sessionWithFactor(t, user, cred)
+		env.exec(t, "expire session",
+			`UPDATE mod_users.sessions SET expires_at = now() - interval '1 second' WHERE id = $1`, expired)
+		if gateFor(t, profile, expired, 0, authorizedParty) {
+			t.Error("gate with an expired session of the holder = true, want false")
+		}
+	})
+
+	t.Run("gate answers an impersonation only for its impersonated profile", func(t *testing.T) {
+		// user also holds a profile in a party with no policy; an
+		// impersonation of that profile by the second user's live session,
+		// whose factor is authorized for authorizedParty.
+		sideParty := env.seedParty(t, uniq("definer-side-"))
+		sideProfile, _ := env.seedPartyProfile(t, user, sideParty, "active")
+		adminSess := sessionWithFactor(t, otherUser, otherCred)
+		imp := env.scanInt64(t, "impersonation session",
+			`INSERT INTO mod_users.sessions (principal_id, acr, amr, auth_time, expires_at,
+			        impersonator_session_id, impersonated_profile_id, impersonator_profile_id, impersonation_reason)
+			 VALUES ($1, 1, ARRAY['pwd'], now(), now() + interval '10 minutes', $2, $3, $4, 'definer gate')
+			 RETURNING id`,
+			user, adminSess, sideProfile, otherProfile)
+
+		if !gateFor(t, sideProfile, imp, 0, authorizedParty) {
+			t.Fatal("gate for the impersonated profile = false, want true")
+		}
+		if gateFor(t, profile, imp, 0, authorizedParty) {
+			t.Error("gate for another profile of the impersonated holder = true, want false")
+		}
+
+		env.exec(t, "revoke impersonator session",
+			`UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, adminSess)
+		if gateFor(t, sideProfile, imp, 0, authorizedParty) {
+			t.Error("gate for an impersonation whose impersonator session is revoked = true, want false")
+		}
+	})
+
 	t.Run("revoked parent ends the child", func(t *testing.T) {
 		env.exec(t, "revoke parent",
 			`UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, parent)
 		if status, _ := liveness(t, childUUID); status != "parent_session_ended" {
 			t.Errorf("child liveness after parent revocation = %q, want parent_session_ended", status)
+		}
+		if gateFor(t, profile, child, 0, authorizedParty) {
+			t.Error("gate with a delegated child of a revoked parent = true, want false")
 		}
 		tok := childToken(t, childUUID)
 		err := authenticate(tok)
@@ -332,14 +429,20 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 	})
 
 	t.Run("expired parent ends the child", func(t *testing.T) {
-		parent2, _, child2UUID := delegatedPair(t, user, app, cred)
+		parent2, child2, child2UUID := delegatedPair(t, user, app, cred)
 		if status, _ := liveness(t, child2UUID); status != "ok" {
 			t.Fatalf("second child liveness = %q, want ok", status)
+		}
+		if !gateFor(t, profile, child2, 0, authorizedParty) {
+			t.Fatal("gate with a live delegated child = false, want true")
 		}
 		env.exec(t, "expire parent",
 			`UPDATE mod_users.sessions SET expires_at = now() - interval '1 second' WHERE id = $1`, parent2)
 		if status, _ := liveness(t, child2UUID); status != "parent_session_ended" {
 			t.Errorf("child liveness after parent expiry = %q, want parent_session_ended", status)
+		}
+		if gateFor(t, profile, child2, 0, authorizedParty) {
+			t.Error("gate with a delegated child of an expired parent = true, want false")
 		}
 	})
 }
