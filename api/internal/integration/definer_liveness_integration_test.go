@@ -9,9 +9,14 @@ package integration
 // owning_party_gate are SECURITY DEFINER, so liveness (including a delegated
 // child's parent clause), the Authenticator's liveness query and the
 // owning-party gate (directly and through access_row_permitted) evaluate for
-// it, while a direct read of mod_users.sessions is refused.
+// it, while a direct read of mod_users.sessions is refused. The baseline
+// revokes EXECUTE on both DEFINER functions from PUBLIC, so the role reaches
+// them only through an explicit grant, and a role with USAGE on mod_users but
+// no such grant is refused.
 //
 //	restricted role: liveness, gate, row filter, parent revoked/expired   TestDefinerLiveness_RestrictedAppRole
+//	gate refuses a session whose principal does not hold the profile       TestDefinerLiveness_RestrictedAppRole
+//	USAGE without EXECUTE is refused on both DEFINER functions            TestDefinerLiveness_NoExecuteRefused
 
 import (
 	"context"
@@ -36,10 +41,21 @@ var appRoleTables = []string{
 	"party_authn_policies", "credential_party_authorizations",
 }
 
+// definerEntryPoints are the mod_users functions a composing host grants
+// EXECUTE on to an application role: the two SECURITY DEFINER functions and
+// the INVOKER wrapper that calls the gate.
+var definerEntryPoints = []string{
+	"mod_users.session_liveness(UUID, UUID, UUID)",
+	"mod_users.owning_party_gate(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT)",
+	"mod_users.access_row_permitted(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT, BOOLEAN)",
+}
+
 // newRestrictedAppPool creates a login role shaped like a managed app and
-// returns a pool connected as it. The role and its privileges are removed when
-// the test ends.
-func newRestrictedAppPool(t *testing.T) *pgxpool.Pool {
+// returns a pool connected as it. With grantExecute the role receives
+// EXECUTE on definerEntryPoints explicitly, as a composing host grants it;
+// without it the role holds USAGE on mod_users and no EXECUTE grant at all.
+// The role and its privileges are removed when the test ends.
+func newRestrictedAppPool(t *testing.T, grantExecute bool) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
 	suffix := make([]byte, 8)
@@ -60,7 +76,13 @@ func newRestrictedAppPool(t *testing.T) *pgxpool.Pool {
 		fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD '%s' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`, ident, password),
 		fmt.Sprintf(`GRANT USAGE ON SCHEMA mod_users, public TO %s`, ident),
 		fmt.Sprintf(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO %s`, ident),
-		fmt.Sprintf(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA mod_users, public TO %s`, ident),
+	}
+	if grantExecute {
+		stmts = append(stmts, fmt.Sprintf(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO %s`, ident))
+		for _, fn := range definerEntryPoints {
+			// fn is a fixed signature from definerEntryPoints, never input.
+			stmts = append(stmts, fmt.Sprintf(`GRANT EXECUTE ON FUNCTION %s TO %s`, fn, ident))
+		}
 	}
 	for _, tbl := range appRoleTables {
 		stmts = append(stmts, fmt.Sprintf(`GRANT SELECT ON mod_users.%s TO %s`, pgx.Identifier{tbl}.Sanitize(), ident))
@@ -153,7 +175,11 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 
 	parent, child, childUUID := delegatedPair(t, user, app, cred)
 
-	app1 := newRestrictedAppPool(t)
+	app1 := newRestrictedAppPool(t, true)
+
+	// A second user's profile: the session above belongs to user, whose
+	// principal does not hold it.
+	otherProfile := env.personalProfileID(t, env.principalID(t, env.register(t).Email))
 
 	liveness := func(t *testing.T, sessionUUID string) (status string, impersonator *int64) {
 		t.Helper()
@@ -268,6 +294,26 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 		}
 	})
 
+	t.Run("gate refuses a session the profile's holder does not own", func(t *testing.T) {
+		var ok bool
+		if err := app1.QueryRow(ctx,
+			`SELECT mod_users.owning_party_gate($1::bigint, $2::bigint, 0, NULL, $3::bigint)`,
+			otherProfile, child, authorizedParty).Scan(&ok); err != nil {
+			t.Fatalf("owning_party_gate as the app role: %v", err)
+		}
+		if ok {
+			t.Error("gate for another holder's profile with this session = true, want false")
+		}
+		if err := app1.QueryRow(ctx,
+			`SELECT mod_users.access_row_permitted($1::bigint, $2::bigint, $3::bigint, $4::bigint, 0, false)`,
+			otherProfile, partyOwnedEntity, authorizedParty, child).Scan(&ok); err != nil {
+			t.Fatalf("access_row_permitted as the app role: %v", err)
+		}
+		if ok {
+			t.Error("row filter for another holder's profile with this session = true, want false")
+		}
+	})
+
 	t.Run("revoked parent ends the child", func(t *testing.T) {
 		env.exec(t, "revoke parent",
 			`UPDATE mod_users.sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE id = $1`, parent)
@@ -296,4 +342,23 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 			t.Errorf("child liveness after parent expiry = %q, want parent_session_ended", status)
 		}
 	})
+}
+
+func TestDefinerLiveness_NoExecuteRefused(t *testing.T) {
+	ctx := context.Background()
+	app := newRestrictedAppPool(t, false)
+
+	for _, q := range []struct {
+		name, sql string
+	}{
+		{"session_liveness", `SELECT status FROM mod_users.session_liveness(gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`},
+		{"owning_party_gate", `SELECT mod_users.owning_party_gate(1, 1, 0, NULL, 1)::text`},
+		{"access_row_permitted", `SELECT mod_users.access_row_permitted(1, 1, 1, 1, 0, false)::text`},
+	} {
+		var out *string
+		err := app.QueryRow(ctx, q.sql).Scan(&out)
+		if code, _ := pgCode(err); code != "42501" {
+			t.Errorf("%s without EXECUTE: err = %v, want SQLSTATE 42501", q.name, err)
+		}
+	}
 }

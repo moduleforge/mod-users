@@ -31,8 +31,14 @@
 -- role reaches with a session token, and that role holds no SELECT on
 -- mod_users.sessions or mod_users.session_factors; the INVOKER helpers they
 -- call run with the owner's privileges inside them. Each carries a comment
--- stating what it can reveal. This file issues no GRANT: the composing host
--- owns privileges.
+-- stating what it can reveal: session_liveness answers only for a caller that
+-- presents a session's 128-bit uuid, and owning_party_gate answers one
+-- boolean, whether a session whose principal holds the given profile (or a
+-- credential) meets a party's authentication policy. This file revokes
+-- EXECUTE from PUBLIC on both DEFINER functions right after each CREATE and
+-- issues no GRANT: the composing host owns privileges, and grants EXECUTE on
+-- both DEFINER functions, and on every INVOKER wrapper that calls them
+-- (access_row_permitted), to each application role.
 --
 -- SQLSTATE contract raised by this file (Go helpers live in usersservice):
 --   MF101  session invariant violation
@@ -1909,7 +1915,9 @@ $$;
 -- p_credential_id with its kind's base_acr, and the result is
 -- party_policy_gate_for(...) = 'available': a profile_policy_confirmations row
 -- for (p_profile_id, p_party_id) exempts the credential rule only, never
--- min_acr. An unknown session, a revoked or unknown credential, or neither id
+-- min_acr. An unknown session, a session whose principal does not hold
+-- p_profile_id (an impersonation session's principal holds its
+-- impersonated_profile_id), a revoked or unknown credential, or neither id
 -- fails closed (false): this function never exempts any context itself. The
 -- engine (gated() and access_row_permitted) skips the gate only for a marked
 -- system actor that carries no session and no credential; every other context,
@@ -1959,6 +1967,18 @@ BEGIN
   END IF;
 
   IF p_session_id IS NOT NULL THEN
+    -- WHY: the gate is reachable with any session id, and a session's factors
+    -- speak only for the profiles its principal holds. IMPLIES: an unknown
+    -- session, or one whose principal does not hold p_profile_id, fails closed
+    -- before any factor is read; an impersonation session passes for its
+    -- impersonated_profile_id, which its principal holds (invariant 3).
+    IF NOT EXISTS (
+      SELECT 1 FROM mod_users.sessions s
+        JOIN public.profiles p ON p.holder_id = s.principal_id
+       WHERE s.id = p_session_id AND p.entity_id = p_profile_id
+    ) THEN
+      RETURN false;
+    END IF;
     SELECT pf.acr, pf.skip_credential_rule, pf.credential_ids
       INTO v_acr, v_skip_rule, v_credential_ids
       FROM mod_users.session_policy_factors(p_session_id, NULL) pf;
@@ -2032,9 +2052,17 @@ $$;
 -- only as a value in fixed, schema-qualified SQL (no dynamic SQL). What it can
 -- reveal to its caller is one boolean: whether the factors of session
 -- p_session_id (or the credential p_credential_id) and that session's stored
--- acr meet the authentication policy of the gate parties for p_profile_id;
--- an unknown session id answers false only where a restrictive policy
--- applies. It reveals no session row, no factor list and no liveness.
+-- acr meet the authentication policy of the gate parties for p_profile_id.
+-- Where a restrictive policy applies, a session id that is unknown or whose
+-- principal does not hold p_profile_id answers false, so a probe that guesses
+-- session ids learns at most whether a session of that profile's holder
+-- exists and meets the policy. It reveals no session row, no factor list and
+-- no liveness.
+--
+-- EXECUTE is revoked from PUBLIC right after the CREATE. A composing host
+-- grants EXECUTE on it, and on every INVOKER wrapper that calls it
+-- (access_row_permitted), to each application role that runs the
+-- authorization engine.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.owning_party_gate(
   p_profile_id    BIGINT,
@@ -2086,6 +2114,7 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
+REVOKE EXECUTE ON FUNCTION mod_users.owning_party_gate(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT) FROM PUBLIC;
 
 -- access_row_permitted(p_actor_entity_id, p_entity_id, p_owner_id,
 -- p_session_id, p_credential_id, p_system_actor): mod-users' list-side row
@@ -2189,6 +2218,9 @@ $$;
 -- other uuid, only that no such session exists. It is a boolean oracle that
 -- needs a 128-bit session uuid, which an app holds only through a token
 -- issued for it, so it reveals nothing that presenting the token does not.
+--
+-- EXECUTE is revoked from PUBLIC right after the CREATE. A composing host
+-- grants EXECUTE on it to each application role that verifies access tokens.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.session_liveness(
   p_session_uuid                UUID,
@@ -2271,6 +2303,7 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
+REVOKE EXECUTE ON FUNCTION mod_users.session_liveness(UUID, UUID, UUID) FROM PUBLIC;
 
 -- credential_liveness: the per-request check for a client-credentials access
 -- token (cid). Always returns exactly one row; acr is the kind's base_acr.
