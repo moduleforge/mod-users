@@ -2,3 +2,8 @@ version: 1
 plans:
     - slug: managed-login-auth-host
       status: working
+      dependencies:
+        /Users/zane/playground/moduleforge/docs-mf-standards:
+            phase: docs
+            task: auth-host design doc
+            note: Cross-repo auth-host contract is authored in docs-mf-standards before mod-users implements it.
