@@ -38,25 +38,6 @@ items:
           sessions_live_child_per_app_uq is unique over (parent_session_id, app_id) WHERE revoked_at IS NULL, with no expiry predicate. A child past its expires_at but never revoked still occupies the slot while its parent is live (a parent can outlive a child). CreateDelegatedSession then raises 23505, but the documented recovery GetLiveChildSession filters expires_at > now() and returns no row, so the caller has neither a new child nor one to reuse. The user cannot open the app again until the parent ends.
         recommendation:
           Have the create path revoke (reason e.g. expired) any unrevoked expired child of the (parent, app) before inserting, in the same transaction; or make the recovery path handle 23505-with-no-live-row. Document the chosen behavior in the CreateDelegatedSession query comment and add an integration test for child-expired-parent-live re-open.
-    - title: owning_party_gate is DEFINER and keyed by in…
-      id: 6fPo
-      date: "2026-11-30"
-      tags:
-        - type:security
-        - plan/phase:schema-and-liveness
-        - priority:medium
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: model/migrations/sql/0100_baseline.sql
-        lines: 2019-2050
-        severity: minor
-        confidence: medium
-        concerns: architecture
-        description:
-          owning_party_gate is DEFINER and keyed by internal BIGSERIAL session id (and credential id), not a 128-bit uuid. The justification used for session_liveness (boolean oracle needing a 128-bit uuid) does not carry over; a compromised app role can enumerate small integer ids and learn whether each session's factors and acr meet a party's policy. The leak is one boolean per probe and no row data, so impact is low, but the contract's accepted-risk statement covers only the uuid-keyed function.
-        recommendation:
-          Either accept and record the enumerable-id oracle in the contract threat table, or have the gate resolve the session by uuid (as session_liveness does) so the probe needs an unguessable token-held value.
     - title: mod_users.owning_party_gate is SECURITY DEFI…
       id: Mq2B
       date: "2026-11-30"
@@ -369,4 +350,23 @@ closed:
         profile's holder does not own") and TestDefinerLiveness_NoExecuteRefused.
         The credential-branch gap and the gaps for revoked sessions and
         impersonation sessions are tracked separately as ykDw and UbmQ.
+      date: "2026-11-30"
+    - id: 6fPo
+      title: owning_party_gate is DEFINER and keyed by in…
+      disposition: dismissed
+      reason: |-
+        Already fixed in merge 5526973. The finding offered two fixes: record
+        the enumerable-id oracle as accepted, or resolve sessions by uuid. The
+        first was done, and the oracle was also narrowed:
+        - The comment at model/migrations/sql/0100_baseline.sql:2071-2078 and
+          the new SECURITY DEFINER bullet in docs/architecture.md describe the
+          residual oracle explicitly. A caller guessing session ids learns at
+          most whether a session of that profile's holder exists and meets the
+          policy.
+        - The holder check (lines 1993-1999) restricts the oracle to the
+          holder's own sessions.
+        - REVOKE EXECUTE ... FROM PUBLIC (line 2135) restricts callers to roles
+          that were granted EXECUTE.
+        What is left of this oracle class is the credential branch (ykDw) and
+        revoked or impersonation sessions (UbmQ). Both are open in this batch.
       date: "2026-11-30"
