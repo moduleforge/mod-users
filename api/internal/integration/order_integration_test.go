@@ -71,7 +71,7 @@ func (s *stack) orderRouter() http.Handler {
 	r := chi.NewRouter()
 	r.Route("/v1/me", func(r chi.Router) {
 		r.Use(coreAuthz.RequireAuth, s.identityFromAuthContext)
-		me.RegisterMeRoutes(r, me.NewMeHandler(s.users, s.profiles))
+		me.RegisterMeRoutes(r, me.NewMeHandler(s.users, s.profiles, nil), nil)
 	})
 	r.Route("/v1/principals", func(r chi.Router) {
 		r.Use(coreAuthz.RequireAuth, s.identityFromAuthContext)
@@ -79,7 +79,7 @@ func (s *stack) orderRouter() http.Handler {
 	})
 	r.Route("/v1/impersonations", func(r chi.Router) {
 		r.Use(coreAuthz.RequireAuth, s.identityFromAuthContext)
-		handlers.RegisterImpersonationRoutes(r, handlers.NewImpersonationHandler(s.imps))
+		handlers.RegisterImpersonationRoutes(r, handlers.NewImpersonationHandler(s.imps, nil))
 	})
 	partiesH := parties.NewPartiesHandler(s.profiles, s.partyPolicy)
 	r.Route("/v1/parties", func(r chi.Router) {

@@ -21,7 +21,14 @@ import "github.com/go-chi/chi/v5"
 //	PUT  /providers/{id}
 //	DELETE /providers/{id}
 //	GET  /setup-token
+//
+// A client app (a handler constructed with a remote authorization host)
+// neither configures OIDC nor mints a setup token, so it mounts none of these
+// routes: each answers 404 there.
 func RegisterOIDCConfigRoutes(r chi.Router, h *OIDCConfigHandler, p *ProvidersHandler) {
+	if h.IsRemoteHost() {
+		return
+	}
 	r.Get("/status", h.Status)
 	r.Post("/confirm", h.Confirm)
 	r.Get("/saved", h.Saved)

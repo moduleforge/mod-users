@@ -18,7 +18,16 @@ type OIDCRoutes interface {
 // group's middleware (requireOIDCConfirmed) first; RegisterRoutes adds none.
 // oidc may be nil (an untyped nil) when OIDC is not wired, in which case the
 // two OIDC routes are not mounted.
+//
+// GET /host is public discovery and is always mounted. A client app (a
+// handler constructed with a remote authorization host) mounts nothing else:
+// every sign-in, token, handoff, provider and OIDC route answers 404 there,
+// because sessions are created and refreshed at the host.
 func RegisterRoutes(r chi.Router, h *Handler, oidc OIDCRoutes) {
+	r.Get("/host", h.Host)
+	if h.remote != nil {
+		return
+	}
 	r.Post("/register", h.Register)
 	r.Post("/login", h.Login)
 	r.Post("/anonymous", h.Anonymous)

@@ -96,9 +96,11 @@ func NewRequireVerifiedEmail() func(http.Handler) http.Handler {
 }
 
 // RequireOIDCConfirmed returns middleware that gates all routes behind the
-// OIDC boot-state check.
-func RequireOIDCConfirmed(statusFn func() config.BootState) func(http.Handler) http.Handler {
-	return inner.RequireOIDCConfirmed(statusFn)
+// OIDC boot-state check. remote is the deployment's authorization host
+// (config.AuthConfig.RemoteHost): a non-nil remote makes the middleware pass
+// every request through, because a client app has no local OIDC onboarding.
+func RequireOIDCConfirmed(statusFn func() config.BootState, remote *config.RemoteHost) func(http.Handler) http.Handler {
+	return inner.RequireOIDCConfirmed(statusFn, remote)
 }
 
 // AnonymousActor holds the ids of mod-core's seeded anonymous system actor

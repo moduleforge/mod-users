@@ -528,7 +528,7 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 	profiles := svc.NewProfileService(pool, queries, coreQueries, az, group, users, creds, sessions)
 	dir := svc.NewDirectoryService(pool)
 
-	authH := authhandlers.New(pool, queries, coreQueries, users, creds, chal, sessions, oauth, mb, cfg.Server.GUIBaseURL)
+	authH := authhandlers.New(pool, queries, coreQueries, users, creds, chal, sessions, oauth, mb, cfg.Server.GUIBaseURL, nil)
 	oidcH := authhandlers.NewOIDCHandler(pool, queries, coreQueries, oauth, auth.NewOIDCResolver(queries),
 		users, creds, chal, sessions, group, cfg)
 
@@ -537,16 +537,16 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 	r.Route("/v1/auth", func(r chi.Router) { authhandlers.RegisterRoutes(r, authH, oidcH) })
 	r.Route("/v1/session", func(r chi.Router) {
 		r.Use(requireAuth)
-		session.RegisterSessionRoutes(r, session.NewSessionHandler(sessions))
+		session.RegisterSessionRoutes(r, session.NewSessionHandler(sessions, nil), nil)
 		r.Post("/step-up/oidc/{provider}/start", oidcH.StepUpStart)
 	})
 	r.Route("/v1/impersonations", func(r chi.Router) {
 		r.Use(requireAuth)
-		handlers.RegisterImpersonationRoutes(r, handlers.NewImpersonationHandler(imps))
+		handlers.RegisterImpersonationRoutes(r, handlers.NewImpersonationHandler(imps, nil))
 	})
 	r.Route("/v1/me", func(r chi.Router) {
 		r.Use(requireAuth)
-		me.RegisterMeRoutes(r, me.NewMeHandler(users, profiles))
+		me.RegisterMeRoutes(r, me.NewMeHandler(users, profiles, nil), nil)
 		r.Post("/credentials/oidc/{provider}/start", oidcH.LinkStart)
 	})
 	r.Route("/v1/principals", func(r chi.Router) {

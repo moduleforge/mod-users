@@ -37,7 +37,15 @@ func NewEdDSASigner(key ed25519.PrivateKey, kid string) (*Signer, error) {
 // NewSigner builds the Signer for the local-auth configuration: the Ed25519
 // signing key (JWT_SIGNING_KEY or the persisted bootstrap key) and the
 // optional JWT_SIGNING_KID.
+//
+// A verify-only deployment (lc.VerifyOnly with no signing key: a client app
+// that verifies the host's tokens and signs none) gets a nil Signer and no
+// error. Every consumer treats a nil Signer as "no token signer configured"
+// and refuses to issue a token.
 func NewSigner(lc config.LocalAuthConfig) (*Signer, error) {
+	if lc.VerifyOnly && len(lc.JWTSigningKey) == 0 {
+		return nil, nil
+	}
 	return NewEdDSASigner(lc.JWTSigningKey, lc.JWTSigningKID)
 }
 

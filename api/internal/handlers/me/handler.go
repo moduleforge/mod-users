@@ -24,6 +24,7 @@ import (
 
 	"github.com/moduleforge/core-api/apiresp"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -32,18 +33,43 @@ import (
 type MeHandler struct {
 	users    *svc.UserService
 	profiles *svc.ProfileService
+	// remote is the authorization host this deployment delegates sign-in to,
+	// nil when the deployment is its own host (see RegisterMeRoutes).
+	remote *config.RemoteHost
 }
 
 // NewMeHandler constructs the /v1/me handler over the user service, which must
 // have been wired with UserService.WithSelfService, and the profile service
-// that serves the holder's profile actions.
-func NewMeHandler(users *svc.UserService, profiles *svc.ProfileService) *MeHandler {
-	return &MeHandler{users: users, profiles: profiles}
+// that serves the holder's profile actions. remote is the deployment's
+// authorization host (config.AuthConfig.RemoteHost), nil when the deployment
+// is its own host.
+func NewMeHandler(users *svc.UserService, profiles *svc.ProfileService, remote *config.RemoteHost) *MeHandler {
+	return &MeHandler{users: users, profiles: profiles, remote: remote}
+}
+
+// LinkStarter is the OIDC handler's start of the link-a-credential flow,
+// mounted on POST /credentials/oidc/{provider}/start.
+type LinkStarter interface {
+	LinkStart(w http.ResponseWriter, r *http.Request)
 }
 
 // RegisterMeRoutes mounts the /v1/me routes onto r. The caller applies the
-// authentication middleware (auth.NewRequireAuth) first.
-func RegisterMeRoutes(r chi.Router, h *MeHandler) {
+// authentication middleware (auth.NewRequireAuth) first. link serves the OIDC
+// credential-link start and may be nil (an untyped nil) when OIDC is not
+// wired, in which case that route is not mounted.
+//
+// A client app (a handler constructed with a remote authorization host)
+// mounts only the reads that touch no session table and no write:
+// GET /, GET /identifiers and GET /credentials. Every write, GET /profiles
+// (it reads the session and its factors) and the session routes answer 404
+// there.
+func RegisterMeRoutes(r chi.Router, h *MeHandler, link LinkStarter) {
+	if h.remote != nil {
+		r.Get("/", h.Get)
+		r.Get("/identifiers", h.ListIdentifiers)
+		r.Get("/credentials", h.ListCredentials)
+		return
+	}
 	r.Get("/", h.Get)
 	r.Put("/", h.Put)
 	r.Get("/profiles", h.Profiles)
@@ -68,6 +94,9 @@ func RegisterMeRoutes(r chi.Router, h *MeHandler) {
 	r.Delete("/sessions/{uuid}", h.DeleteSession)
 
 	r.Post("/upgrade", h.Upgrade)
+	if link != nil {
+		r.Post("/credentials/oidc/{provider}/start", link.LinkStart)
+	}
 }
 
 // writeError renders err: a service.AuthError with its own code and status,

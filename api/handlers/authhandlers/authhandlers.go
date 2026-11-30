@@ -33,7 +33,9 @@ type Sender = inner.Sender
 type OIDCRoutes = inner.OIDCRoutes
 
 // New constructs a Handler for the /v1/auth route group. oauth lists the
-// enabled OIDC providers for GET /providers and may be nil.
+// enabled OIDC providers for GET /providers and may be nil. remote is the
+// deployment's authorization host (config.AuthConfig.RemoteHost), nil when the
+// deployment is its own host.
 func New(
 	pool *pgxpool.Pool,
 	queries *usersdb.Queries,
@@ -45,12 +47,15 @@ func New(
 	oauth *auth.OAuth,
 	sender Sender,
 	guiBase string,
+	remote *config.RemoteHost,
 ) *Handler {
-	return inner.New(pool, queries, coreQ, users, creds, challenges, sessions, oauth, sender, guiBase)
+	return inner.New(pool, queries, coreQ, users, creds, challenges, sessions, oauth, sender, guiBase, remote)
 }
 
 // RegisterRoutes mounts /v1/auth/* routes on r. oidc may be nil (an untyped
 // nil) when OIDC is not configured (the two OIDC routes are then skipped).
+// GET /host is always mounted; a client app (a handler constructed with a
+// remote authorization host) mounts nothing else.
 func RegisterRoutes(r chi.Router, h *Handler, oidc OIDCRoutes) {
 	inner.RegisterRoutes(r, h, oidc)
 }

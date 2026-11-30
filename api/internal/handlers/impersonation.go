@@ -9,6 +9,7 @@ import (
 
 	"github.com/moduleforge/core-api/apiresp"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -19,12 +20,18 @@ import (
 // behind auth.NewRequireAuth). Construct it with NewImpersonationHandler.
 type ImpersonationHandler struct {
 	impersonations *svc.ImpersonationService
+	// remote is the authorization host this deployment delegates sign-in to,
+	// nil when the deployment is its own host. Impersonation creates a
+	// session, so a client app mounts no route (see
+	// RegisterImpersonationRoutes).
+	remote *config.RemoteHost
 }
 
 // NewImpersonationHandler constructs the /v1/impersonations handler over the
-// impersonation service.
-func NewImpersonationHandler(impersonations *svc.ImpersonationService) *ImpersonationHandler {
-	return &ImpersonationHandler{impersonations: impersonations}
+// impersonation service. remote is the deployment's authorization host
+// (config.AuthConfig.RemoteHost), nil when the deployment is its own host.
+func NewImpersonationHandler(impersonations *svc.ImpersonationService, remote *config.RemoteHost) *ImpersonationHandler {
+	return &ImpersonationHandler{impersonations: impersonations, remote: remote}
 }
 
 // RegisterImpersonationRoutes mounts the /v1/impersonations routes on r:
@@ -34,8 +41,12 @@ func NewImpersonationHandler(impersonations *svc.ImpersonationService) *Imperson
 //	DELETE /current        end the caller's impersonation session
 //
 // The caller applies the authentication middleware (auth.NewRequireAuth)
-// first.
+// first. A client app (a handler constructed with a remote authorization
+// host) mounts no route: each path answers 404 there.
 func RegisterImpersonationRoutes(r chi.Router, h *ImpersonationHandler) {
+	if h.remote != nil {
+		return
+	}
 	r.Post("/", h.Start)
 	r.Post("/current/renew", h.Renew)
 	r.Delete("/current", h.End)

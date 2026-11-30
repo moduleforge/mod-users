@@ -13,6 +13,7 @@ import (
 
 	"github.com/moduleforge/core-api/apiresp"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -21,19 +22,37 @@ import (
 // NewSessionHandler.
 type SessionHandler struct {
 	sessions *svc.SessionService
+	// remote is the authorization host this deployment delegates sign-in to,
+	// nil when the deployment is its own host. Session operations belong to
+	// the host, so a client app mounts none (see RegisterSessionRoutes).
+	remote *config.RemoteHost
 }
 
 // NewSessionHandler constructs the /v1/session handler over the session
-// service.
-func NewSessionHandler(sessions *svc.SessionService) *SessionHandler {
-	return &SessionHandler{sessions: sessions}
+// service. remote is the deployment's authorization host
+// (config.AuthConfig.RemoteHost), nil when the deployment is its own host.
+func NewSessionHandler(sessions *svc.SessionService, remote *config.RemoteHost) *SessionHandler {
+	return &SessionHandler{sessions: sessions, remote: remote}
+}
+
+// StepUpStarter is the OIDC handler's start of the step-up flow, mounted on
+// POST /step-up/oidc/{provider}/start.
+type StepUpStarter interface {
+	StepUpStart(w http.ResponseWriter, r *http.Request)
 }
 
 // RegisterSessionRoutes mounts the /v1/session routes onto r. The caller
-// applies the authentication middleware (auth.NewRequireAuth) first. The
-// OIDC step-up start (POST /step-up/oidc/{provider}/start) is provided by the
-// OIDC handler and mounted by the composition root.
-func RegisterSessionRoutes(r chi.Router, h *SessionHandler) {
+// applies the authentication middleware (auth.NewRequireAuth) first. stepUp
+// serves the OIDC step-up start and may be nil (an untyped nil) when OIDC is
+// not wired, in which case that route is not mounted.
+//
+// A client app (a handler constructed with a remote authorization host)
+// mounts no route: every session operation is performed against the host, so
+// each path answers 404 there.
+func RegisterSessionRoutes(r chi.Router, h *SessionHandler, stepUp StepUpStarter) {
+	if h.remote != nil {
+		return
+	}
 	r.Get("/", h.Current)
 	r.Post("/switch", h.Switch)
 	r.Post("/fork", h.Fork)
@@ -41,6 +60,9 @@ func RegisterSessionRoutes(r chi.Router, h *SessionHandler) {
 	r.Post("/step-up/email-code/request", h.StepUpEmailCodeRequest)
 	r.Post("/step-up/email-code/verify", h.StepUpEmailCodeVerify)
 	r.Post("/logout", h.Logout)
+	if stepUp != nil {
+		r.Post("/step-up/oidc/{provider}/start", stepUp.StepUpStart)
+	}
 }
 
 // writeError renders err: a service.AuthError with its own code and status,

@@ -28,7 +28,7 @@ func orderAuthRouter(t *testing.T) http.Handler {
 	registry := config.ProviderRegistry{
 		"google": config.Provider{ID: "google", DisplayName: "Google"},
 	}
-	h := New(nil, nil, nil, nil, nil, nil, nil, newTestOAuth(t, registry), nil, "http://gui.test")
+	h := New(nil, nil, nil, nil, nil, nil, nil, newTestOAuth(t, registry), nil, "http://gui.test", nil)
 	oidc := newTestHandler(t, registry)
 	r := chi.NewRouter()
 	r.Route("/v1/auth", func(r chi.Router) { RegisterRoutes(r, h, oidc) })

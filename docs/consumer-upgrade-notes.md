@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-For people who compose, embed or verify tokens from this module (the first consumer is flow-accounts), and for every host app and sibling module that consumes its Go packages, routes or tables. One section per area, each naming the exact public API, configuration or behaviour change and pointing to the detailed doc rather than repeating it. It covers the EdDSA verify-only key, token hardening, CORS, the cookie base path, the GUI, `scripts/checkout-deps.sh`, the OIDC issuer TLS default, HTTP error precedence, authorization and the identity-model rewrite (what was removed, renamed and added, with per-consumer migration notes), and ends with known limits. Design rationale lives under [Key decisions](./architecture.md#key-decisions) (D14 to D31).
+For people who compose, embed or verify tokens from this module (the first consumer is flow-accounts), and for every host app and sibling module that consumes its Go packages, routes or tables. One section per area, each naming the exact public API, configuration or behaviour change and pointing to the detailed doc rather than repeating it. It covers the EdDSA verify-only key, token hardening, CORS, the cookie base path, the GUI, `scripts/checkout-deps.sh`, the OIDC issuer TLS default, HTTP error precedence, authorization, the authorization host mode and the identity-model rewrite (what was removed, renamed and added, with per-consumer migration notes), and ends with known limits. Design rationale lives under [Key decisions](./architecture.md#key-decisions) (D14 to D31).
 
 ## EdDSA verify-only key
 
@@ -121,6 +121,26 @@ For host apps and sibling modules that compose mod-users. Details: [architecture
 - **Ownership is gated one level.** A party record is its own owning party, and a record owned by a party is gated by that party's policy; the owner's owner is not followed.
 - **`NewBootstrapService` gained an argument.** `usersservice.NewBootstrapService(pool, az, obs, users, creds, sessions, profiles, orgs)` takes mod-core's `OrganizationServicer` as its last parameter; the bootstrap creates the operator organization through `OrganizationService.CreateInTx`. `usersservice.OrganizationFromServices(svcs)` extracts it from mod-core's `coreServices` aggregate, and the module manifest uses it to feed `bootstrapService`. A host that calls the constructor directly passes `coreSvcs.Organization`.
 - **Rebuild dev databases.** The mod-users and mod-core baselines were edited in place (new predicate and gate functions, hardened `core_is_operator_profile`, new `profile_policy_confirmations_party_id_idx` index): drop and recreate with `make clean.data`.
+
+## Authorization host mode
+
+One setting, `AUTH_HOST_URL`, selects the role of a deployment. Unset, the deployment is its own authorization host and `GET /v1/auth/host` answers `{"mode":"local"}`. Set to the absolute `https` origin (no path; plain `http` only for `localhost`, a `*.localhost` name, `127.0.0.1` or `DEPLOY_MODE=local`) of another host, the deployment is a client app: `GET /v1/auth/host` answers `{"mode":"remote","api_base_url":...,"authorize_url":...,"client_id":...}`, where `authorize_url` is `<AUTH_HOST_URL>/auth/authorize` and `client_id` is the app's own slug (`AUTH_DEFAULT_AUDIENCE`). `config.Load` refuses to start in remote mode unless `AUTH_DEFAULT_AUDIENCE` is the app's own slug (not `mod-users`), `AUTH_ACCEPTED_AUDIENCES` names that slug and no other audience, and `JWT_VERIFY_PUBLIC_KEYS` is set (or `JWT_SIGNING_KEY` is). The setting is read only in `api/internal/config`; every other package reads it through `cfg.Auth.RemoteHost()`, which returns `nil` in local mode.
+
+A client app with no `JWT_SIGNING_KEY` is verify-only (`LocalAuth.VerifyOnly`): `config.Load` generates and persists no signing key, `auth.NewSigner` returns a nil `*Signer`, `auth.NewLocalVerifier` accepts `JWT_VERIFY_PUBLIC_KEYS` alone, and `auth.NewOAuth` builds no OAuth state signer. Every token-issuing path answers "no token signer configured".
+
+Route registration depends on the mode, so a generated composition root needs no change beyond regeneration. The route set a client app mounts:
+
+| Prefix | Client app |
+|---|---|
+| `/v1/auth` | `GET /host` only |
+| `/v1/session`, `/v1/impersonations` | none |
+| `/v1/me` | `GET /`, `GET /identifiers`, `GET /credentials` (the reads that touch no session table); every write, `GET /profiles` and the session routes are not mounted |
+| `/v1/oidc-config`, `/v1/bootstrap` | none |
+| `/v1/principals`, `/v1/parties`, `/v1/profiles` | unchanged |
+
+`requireOIDCConfirmed` passes every request through, and the setup token is neither minted nor shown (`EnsureSetupTokenAndPrint` returns nil).
+
+Go API changes, each adding a trailing `*config.RemoteHost` argument that the manifest supplies as `cfg.Auth.RemoteHost()`: `authhandlers.New`, `handlers.NewOIDCConfigHandler`, `handlers.NewMeHandler`, `handlers.NewSessionHandler`, `handlers.NewImpersonationHandler` and `auth.RequireOIDCConfirmed`. A composition root generated before the change does not compile against it, so regenerate it. `config.RemoteHost` is exported through `api/config`.
 
 ## Identity model rewrite
 

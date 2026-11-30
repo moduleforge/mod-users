@@ -519,7 +519,7 @@ func TestRequireOIDCConfirmed_Gates(t *testing.T) {
 		defer mu.RUnlock()
 		return current
 	}
-	mw := auth.RequireOIDCConfirmed(statusFn)
+	mw := auth.RequireOIDCConfirmed(statusFn, nil)
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`"passed"`))
@@ -736,7 +736,7 @@ func TestMarkExternallyManaged_ConfirmsWithoutDB(t *testing.T) {
 		t.Errorf("state: got %q, want %q", h.CurrentState(), config.BootStateConfirmedOptOut)
 	}
 
-	mw := auth.RequireOIDCConfirmed(h.CurrentState)
+	mw := auth.RequireOIDCConfirmed(h.CurrentState, nil)
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})

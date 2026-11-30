@@ -34,8 +34,13 @@ import (
 //
 // Safe to call at every startup: once the bootstrap is done and OIDC is
 // confirmed, EnsureSetupToken is a no-op and this returns nil without
-// printing anything.
+// printing anything. A client app of a remote authorization host (a handler
+// constructed with that host) has no onboarding: this returns nil at once,
+// whatever the token display mode, mints nothing and prints nothing.
 func EnsureSetupTokenAndPrint(ctx context.Context, h *OIDCConfigHandler, tokenDisplay config.TokenDisplay, guiBaseURL string) error {
+	if h.IsRemoteHost() {
+		return nil
+	}
 	if tokenDisplay == config.TokenDisplayNone {
 		if !h.CurrentState().Confirmed() {
 			return fmt.Errorf("oidc onboarding not confirmed and TOKEN_DISPLAY is none")
