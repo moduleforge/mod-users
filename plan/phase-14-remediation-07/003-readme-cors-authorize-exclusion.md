@@ -24,3 +24,7 @@ security_review: not required
 ## References
 
 - Finding peqg: a finding in this plan's `plan/findings.yaml`.
+
+## Status
+
+succeeded, 2026-12-01. README.md client-origin CORS sentences (the CORS paragraph and the Auth host and client apps paragraph) now state the `POST /v1/session/authorize` exclusion, matching docs/cors.md. Link-chain check shows no README breakage (only pre-existing broken links in unrelated plan summaries).
