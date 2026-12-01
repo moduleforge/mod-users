@@ -83,7 +83,7 @@ phases:
           slug: host-cookie
           title: Host Cookie For Authorize And Logout
           path: phase-03-auth-host-server/004-host-cookie.md
-          done: false
+          done: true
           tier: opus-med
           digest: Implemented mf_host_session host cookie per auth-host-design contract. Set on every host sign-in creating a host session, only on a host serving authorize for client apps; stored as SHA-256 digest per session. Only the authorize and logout gate reads it; that gate runs same-origin/JSON request checks on every authorize request (closes 0DuF and br9j). Cookie path answers confirmation_required until confirm true. Logout follows contract precedence and clears the cookie. RegisterSessionRoutes now authenticates its own routes; manifest drops requireSessionAuth. Unit and integration tests cover attributes, set and clear, refusals, precedence, request checks and hostname scoping.
           git:
