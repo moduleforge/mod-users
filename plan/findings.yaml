@@ -9,6 +9,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'Pre-existing golangci-lint issues under the integration build tag, outside task 001 and not part of make lint: errcheck conn.Close in api/internal/integration/bootstrap_integration_test.go:50 and :105, and harness_integration_test.go:400; staticcheck S1021 in authorized_invite_integration_test.go:89.'
+    - title: 'Baseline vs binding decision: the binding dec'
+      id: U6fN
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:security-parity-and-docs
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Baseline vs binding decision: the binding decision says access_row_permitted is REVOKEd from PUBLIC, but 0100_baseline.sql revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted is an INVOKER wrapper with no REVOKE. Docs state the revoke for the two DEFINER functions and an explicit EXECUTE grant for all three. Reconcile whether the baseline should also revoke the wrapper.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
