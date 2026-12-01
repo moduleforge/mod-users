@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: 'Baseline vs binding decision: the binding dec'
-      id: U6fN
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - plan/phase:security-parity-and-docs
-        - priority:low
-        - effort:small
-      text: 'Baseline vs binding decision: the binding decision says access_row_permitted is REVOKEd from PUBLIC, but 0100_baseline.sql revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted is an INVOKER wrapper with no REVOKE. Docs state the revoke for the two DEFINER functions and an explicit EXECUTE grant for all three. Reconcile whether the baseline should also revoke the wrapper.'
     - title: README.md:66, docs/architecture/sessions-and…
       id: KR4f
       date: "2026-12-01"
@@ -941,4 +932,17 @@ closed:
       title: ExchangeHandoff (api/internal/service/sessio…
       disposition: promoted
       ref: Yfxp
+      date: "2026-12-01"
+    - id: U6fN
+      title: 'Baseline vs binding decision: the binding dec'
+      disposition: dismissed
+      reason: |-
+        Already fixed. The docs now describe the actual baseline and say plainly that
+        access_row_permitted is precautionary and not revoked from PUBLIC:
+        docs/architecture.md:71 ("mod_users.access_row_permitted keeps EXECUTE for
+        PUBLIC, so its grant is precautionary"), docs/architecture/sessions-and-tokens.md:112,
+        docs/consumer-upgrade-notes.md:156, and README.md:66 ("the last a precautionary
+        grant, since PUBLIC keeps EXECUTE on it"). The docs and the baseline no longer
+        disagree. The baseline's own comment already treats the wrapper grant as harmless,
+        so no baseline change is needed. Nothing remains.
       date: "2026-12-01"
