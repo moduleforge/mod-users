@@ -305,6 +305,7 @@ phases:
           path: phase-11-remediation-04/001-gate-sign-in-host-cookie-on-request-checks.md
           done: false
           tier: opus-med
+          digest: The host cookie request checks now have a single implementation, auth.PassesHostRequestChecks, in api/internal/auth/host_cookie.go. The local copy in the session gate is gone. IssuedHostCookie carries a new HostOrigin field, which the session service fills from SessionConfig.HostOrigin. SetIssuedHostCookie sets nothing when the request fails the checks, so all seven sign-in call sites are covered without changing any handler. A refused sign-in still returns its normal token response. Error precedence is unchanged. The existing host-cookie integration sign-ins now send same-origin fetch metadata. The When it is set paragraph in docs/architecture/sessions-and-tokens.md now states the sign-in checks.
           findings:
             - eETZ
           git:
