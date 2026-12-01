@@ -9,15 +9,6 @@ items:
         - priority:high
         - effort:small
       text: 'Decision needed for the OIDC-return flow: the handoff call stays credentials omit per the manager list, but the sessions-and-tokens doc says OIDC-return host sessions get their mf_host_session cookie from the handoff exchange. Under omit the host GUI OIDC return page would not store the cookie. Manager to decide, next task or backlog.'
-    - title: 'Unverified: gui/src/lib/remote-sign-in.ts rep'
-      id: tUel
-      date: "2026-12-01"
-      tags:
-        - type:ambiguity
-        - plan/phase:users-gui-host-client
-        - priority:unspecified
-        - effort:unspecified
-      text: 'Unverified: gui/src/lib/remote-sign-in.ts reported as changed on disk after the last read by the task agent; its current content was not read back. Manager or reviewer to confirm the file content matches the intended change.'
     - title: StepUpDialog OIDC return drops query
       id: yIRg
       date: "2026-12-01"
@@ -657,4 +648,18 @@ closed:
       title: Project Markdown doc api/server/CLAUDE.md is…
       disposition: promoted
       ref: Xb4H
+      date: "2026-12-01"
+    - id: tUel
+      title: 'Unverified: gui/src/lib/remote-sign-in.ts rep'
+      disposition: dismissed
+      reason: |-
+        Stale. The concern was only that the task agent never read
+        gui/src/lib/remote-sign-in.ts back after it changed on disk. The file is now
+        committed in b2ab09e8 ("implement phase-04 task-001: gui host client core") with
+        no uncommitted changes. It is 141 lines and exports the expected surface
+        (AUTOMATIC_SIGN_IN_WINDOW_MS, SIGN_IN_LOOP_CODE, SIGN_IN_UNAVAILABLE_CODE,
+        SignInOptions, SignInResult, buildAuthorizeUrl, startRemoteSignIn, signIn), and
+        remote-sign-in.test.ts sits beside it. The phase review's correctness lens read
+        it and reported it coherent and complete, so the verification the item asked for
+        has been done.
       date: "2026-12-01"
