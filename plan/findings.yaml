@@ -9,6 +9,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'Decision needed for the OIDC-return flow: the handoff call stays credentials omit per the manager list, but the sessions-and-tokens doc says OIDC-return host sessions get their mf_host_session cookie from the handoff exchange. Under omit the host GUI OIDC return page would not store the cookie. Manager to decide, next task or backlog.'
+    - title: 'Unverified: gui/src/lib/remote-sign-in.ts rep'
+      id: tUel
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:users-gui-host-client
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Unverified: gui/src/lib/remote-sign-in.ts reported as changed on disk after the last read by the task agent; its current content was not read back. Manager or reviewer to confirm the file content matches the intended change.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
