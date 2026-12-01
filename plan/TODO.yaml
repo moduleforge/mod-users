@@ -578,6 +578,7 @@ phases:
           path: phase-15-remediation-08/002-reattach-routeset-doc-comment.md
           done: false
           tier: sonnet-low
+          digest: Comment-only move of the routeSet doc comment to sit above func routeSet in api/internal/integration/auth_host_parity_integration_test.go. No behavior change.
           findings:
             - S9IT
           git:
