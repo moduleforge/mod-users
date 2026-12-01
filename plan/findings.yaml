@@ -4,10 +4,10 @@ items:
       id: VJ5p
       date: "2026-11-30"
       tags:
-        - type:conflict
+        - type:bug
         - plan/phase:auth-host-server
-        - priority:unspecified
-        - effort:unspecified
+        - priority:medium
+        - effort:medium
       text: 'In remote host mode (a client app whose database role cannot write mod_users or read sessions) the principals, parties and profiles registrars stay mounted unchanged (api/internal/handlers/principals, parties). Several of their handlers write mod_users and so fail with a permission error for such a role: POST /v1/principals/{uuid}/disable calls UserService.disablePrincipalInTx -> SessionService.RevokePrincipalSessionsInTx (writes mod_users.sessions); POST/DELETE principal credential routes (IssueAPIKey, InstallSSHKey, RevokeCredential via CredentialService.IssueAPIKeyInTx/CreateSSHKeyInTx/RevokeInTx) write mod_users.credentials and revoke sessions; POST /v1/parties/{party_uuid}/profiles and /managed-users, PUT /authn-policy, PUT/DELETE /credential-authorizations and /confinements, and PATCH /v1/profiles/{uuid} (ProfileService.InviteProfile, ProvisionManagedUserInTx, PartyPolicyService, UpdateProfileStatus) write mod_users profile, user and policy tables. Read routes (GET list/read) touch no session table directly, though list queries run the owning-party gate that reads session tables through the SECURITY DEFINER session_meets_party_policy path. Decide whether these write routes are also unmounted (or answer a defined refusal) when a remote authorization host is configured, and prove the read routes with a restricted-role integration test.'
     - title: Impersonation start from delegated child
       id: eVOk
