@@ -547,5 +547,6 @@ phases:
             - uLtk
           git:
             branch: plan/managed-login-auth-host-14-004
-            commit: []
+            commit:
+                - 5c3367e9
             merge: null
