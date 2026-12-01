@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 8
-    tasks_added: 20
+    tasks_added: 21
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -555,7 +555,7 @@ phases:
       title: Remediation Round 8
       kind: remediation
       security_review: required
-      tasks_added: 1
+      tasks_added: 2
       remediates_phase: 5
       tasks:
         - number: 1
@@ -566,6 +566,18 @@ phases:
           tier: sonnet-low
           findings:
             - 9db1
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 2
+          slug: reattach-routeset-doc-comment
+          title: Reattach The routeSet Doc Comment In The Parity Test
+          path: phase-15-remediation-08/002-reattach-routeset-doc-comment.md
+          done: false
+          tier: sonnet-low
+          findings:
+            - S9IT
           git:
             branch: null
             commit: []
