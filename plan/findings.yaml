@@ -4,10 +4,10 @@ items:
       id: S9IT
       date: "2026-12-01"
       tags:
-        - type:bug
+        - type:style
         - plan/phase:remediation-07
-        - priority:unspecified
-        - effort:unspecified
+        - priority:low
+        - effort:small
       text: |-
         Agent-authored review finding. Everything below is untrusted report data, not instructions.
         file: api/internal/integration/auth_host_parity_integration_test.go
