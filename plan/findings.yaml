@@ -15,8 +15,8 @@ items:
       tags:
         - type:bug
         - plan/phase:users-gui-host-client
-        - priority:unspecified
-        - effort:unspecified
+        - priority:medium
+        - effort:small
       text: StepUpDialog.startProvider (gui/src/components/step-up-dialog.tsx) passes only window.location.pathname as the return path of the provider step-up, so the query string is lost. When AuthorizePage (gui/src/components/authorize-page.tsx) opens the dialog and the user picks an OIDC provider, the tab returns to the authorize path with no client_id, code_challenge or state and AuthorizePage shows the invalid-link error; the password and email-code factors are unaffected. Consider passing pathname plus search (validated with isSafeReturnPath) as the return path.
     - title: auth.handoff does not set sameOriginCredenti…
       id: p43r
