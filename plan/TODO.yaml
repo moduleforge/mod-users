@@ -107,7 +107,7 @@ phases:
             branch: plan/managed-login-auth-host-04-001
             commit:
                 - b2ab09e8
-            merge: null
+            merge: 25f651e8ff2f99e664a5f5b06685feb39c8db5b6
         - number: 2
           slug: authorize-and-callback-pages
           title: Authorize And Callback Pages And Route Helper
