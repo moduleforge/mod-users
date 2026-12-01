@@ -9,18 +9,6 @@ items:
         - priority:medium
         - effort:small
       text: 'ImpersonationService.Start (api/internal/service/impersonation.go) accepts a caller session that is a delegated child (sessions.parent_session_id set). The impersonation child it creates has app_id NULL, so its token carries the host''s default audience: a client-app token (aud = the client app slug) that reaches POST /v1/impersonations at the host can yield a host-audience session, which docs/mf-standards/architecture/auth-host-design.md forbids ("no route yields a host-audience session from a client-audience or delegated source token"). It needs the impersonate grant and a fresh auth_time, and the audience gate that refuses client audiences outside /v1/session/* closes the route, but the service itself does not refuse it, and the mod_users.sessions_check_invariants trigger allows an impersonation whose impersonator_session_id is a delegated child. Recommendation: refuse in Start with ErrImpersonationNotAllowed when the caller''s session has a parent_session_id (and optionally add the invariant to the trigger), with an integration test.'
-    - title: Authorize 401 error code
-      id: plVm
-      date: "2026-12-01"
-      tags:
-        - type:conflict
-        - plan/phase:auth-host-server
-        - priority:medium
-        - effort:small
-      text: |-
-        docs/mf-standards/architecture/auth-host-design.md (Authorize errors) gives every no-host-session refusal of POST /v1/session/authorize as 401 error.code unauthenticated, including a bearer that fails verification. The host cookie gate (api/internal/handlers/session/host_session.go) answers unauthenticated for no bearer and no cookie, more than one cookie, and a dead cookie, but a presented bearer that fails goes through auth.NewRequireSessionAuth, whose writeAuthError (api/internal/auth/middleware.go) answers error.code unauthorized, users.session_revoked or users.profile_unavailable.
-
-        Open question (quoted evaluation data): When a bearer presented to authorize fails verification, should the host answer 401 unauthenticated (as the contract states) or may it answer the shared middleware codes? Options: (1) Map every bearer failure on authorize to 401 unauthenticated: small change in the hostSessionGate bearer branch plus tests; revoked/profile-unavailable detail is lost on this route only. (2) Amend the contract to admit the shared codes: no mod-users code change, needs an upstream docs-mf-standards change and submodule bump, and the phase-4 AuthorizePage must treat all those codes as no host session. Recommended option: (1).
     - title: The /v1/session authentication wiring is des…
       id: RcYc
       date: "2026-12-01"
@@ -512,4 +500,9 @@ closed:
       title: Child token lands by chain, not parent
       disposition: promoted
       ref: PzYU
+      date: "2026-12-01"
+    - id: plVm
+      title: Authorize 401 error code
+      disposition: promoted
+      ref: plVm
       date: "2026-12-01"
