@@ -334,6 +334,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'severity: suggestion, confidence: medium, concern: security (agent-authored review data). model/queries/app_client_origins.sql:23-27 AppClientOriginExists does not require the owning app to be unarchived, so archived apps'' registered origins keep cross-origin access to /v1/auth/token, /v1/auth/handoff and /v1/session/* though authorize/audience policy treat the app as gone. Recommendation: join the app entity requiring archived_at IS NULL (matching LiveClient in authenticator.go audienceFactsSQL) or remove origins at archive. Report: lens-security-20261201T203000Z-f4fkso.yaml (security-003).'
+    - title: Authorize limiter refuses all when table full
+      id: Bf3a
+      date: "2026-12-01"
+      tags:
+        - type:security
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: 'severity: minor, confidence: medium, concern: security (agent-authored review data). api/internal/service/authorize_limit.go:52-58: sessionLimiter.allow refuses every new session once 65536 distinct sessions hold an open one-minute window; guest sessions are freely creatable via POST /v1/auth/anonymous, so a distributed attacker can deny authorize to all users. Recommendation: evict oldest entry (LRU/earliest window) or admit an untracked session when full instead of refusing; pair with the anonymous route''s per-IP limit. Report: lens-security-20261201T203000Z-f4fkso.yaml (security-002).'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
