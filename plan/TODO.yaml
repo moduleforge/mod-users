@@ -94,6 +94,7 @@ phases:
     - number: 4
       slug: users-gui-host-client
       title: Users GUI Host Client
+      diff_base: 826c0f434f6ba339780ba6a76f122deb8e53f18c
       tasks:
         - number: 1
           slug: gui-host-client-core
