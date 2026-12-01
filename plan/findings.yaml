@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: README.md:62 says registered client origins…
-      id: peqg
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - plan/phase:security-parity-and-docs
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: README.md
-        lines: 62
-        severity: suggestion
-        confidence: medium
-        concerns: documentation
-        description:
-          README.md:62 says registered client origins are allowed 'on the token, handoff and session routes'. cors.md:29-37 and api/internal/server/client_cors.go (clientOriginRoute) exclude POST /v1/session/authorize from the session routes, and the README sentence omits that exclusion, so a reader could expect cross-origin authorize.
-        recommendation:
-          Append 'except authorize' to the README sentence, matching docs/cors.md and docs/mod-users-spec.md.
     - title: The open-redirect "hostile headers" set incl…
       id: ZV8V
       date: "2026-12-01"
@@ -895,4 +876,11 @@ closed:
         the two DEFINER functions are revoked from PUBLIC and fail without the grant, and
         that the access_row_permitted grant is precautionary. The oidc_providers SELECT is
         deliberately absent because the code no longer needs it (see 12Fo).
+      date: "2026-12-01"
+    - id: peqg
+      title: README.md:62 says registered client origins…
+      disposition: dismissed
+      reason: |-
+        Already fixed. The client-origin CORS sentences at README.md:62 and README.md:66
+        now end with "except POST /v1/session/authorize", which matches docs/cors.md.
       date: "2026-12-01"
