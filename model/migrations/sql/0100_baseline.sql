@@ -1197,6 +1197,26 @@ AS $$
 $$;
 -- +goose StatementEnd
 
+-- any_app_client_origin_is_live: whether any unarchived app registered an
+-- origin, which is what makes a host an authorization host that serves
+-- authorize for client apps.
+-- +goose StatementBegin
+CREATE FUNCTION mod_users.any_app_client_origin_is_live()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM mod_users.app_client_origins o
+      JOIN public.entities e ON e.id = o.app_id
+     WHERE e.archived_at IS NULL
+  );
+$$;
+-- +goose StatementEnd
+
 -- ===========================================================================
 -- Challenges
 -- ===========================================================================
@@ -2495,6 +2515,7 @@ DROP TABLE IF EXISTS mod_users.auth_signing_keys;
 DROP FUNCTION IF EXISTS mod_users.create_challenge_with_cooldown(TEXT, BIGINT, BIGINT, BIGINT, TEXT, TIMESTAMPTZ, INT);
 DROP TABLE IF EXISTS mod_users.auth_challenges;
 
+DROP FUNCTION IF EXISTS mod_users.any_app_client_origin_is_live();
 DROP FUNCTION IF EXISTS mod_users.app_client_origin_is_live(TEXT);
 DROP FUNCTION IF EXISTS mod_users.app_client_origin_for_slug(TEXT, TEXT);
 DROP TABLE IF EXISTS mod_users.app_client_origins;

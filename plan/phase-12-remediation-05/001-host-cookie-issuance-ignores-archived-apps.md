@@ -35,3 +35,7 @@ Likely files, as hints rather than an exhaustive list:
 ## References
 
 - Finding `lk0f` in this plan's `plan/findings.yaml`: the archived-app predicate `AnyAppClientOriginRegistered` still counts origins of archived apps when deciding host cookie issuance.
+
+## Status
+
+Outcome: succeeded (2026-12-01). Added `mod_users.any_app_client_origin_is_live()` (SECURITY INVOKER, pinned search_path) to the baseline with its down-section drop; `AnyAppClientOriginRegistered` now calls it; sqlc regenerated; the sessions-and-tokens doc and the `issueHostCookieInTx` comment updated; integration test `TestHostCookie_ArchivedClientAppsServeNoAuthorize` added. `make test`, `make lint` and the integration suites pass on an ephemeral postgres:16 container.

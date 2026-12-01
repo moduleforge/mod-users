@@ -31,8 +31,6 @@ SELECT mod_users.app_client_origin_is_live(@origin::text) AS registered;
 SELECT * FROM mod_users.app_client_origin_for_slug(@app_slug::text, @origin::text);
 
 -- name: AnyAppClientOriginRegistered :one
--- Whether any client app registered an origin: an authorization host that
--- serves authorize for client apps.
-SELECT EXISTS (
-    SELECT 1 FROM mod_users.app_client_origins
-) AS registered;
+-- Whether any unarchived client app registered an origin: an authorization
+-- host that serves authorize for client apps.
+SELECT mod_users.any_app_client_origin_is_live() AS registered;
