@@ -374,13 +374,14 @@ provides:
 
     # sessionHandler — /v1/session: current session, switch, fork, step-up,
     # logout, and authorize (delegation of the host session to a registered
-    # client app).
+    # client app). It authenticates its routes itself with the authenticator.
     - name: sessionHandler
       type: "*handlers.SessionHandler"
       constructor: handlers.NewSessionHandler
       args:
         - service:sessionService
         - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
+        - service:authenticator
 
     # impersonationHandler — /v1/impersonations: start, renew and end.
     - name: impersonationHandler
@@ -502,11 +503,13 @@ provides:
       register: handlers.RegisterBootstrapRoutes
 
     # /v1/session — current session, switch, fork, step-up (password, email
-    # code, OIDC), logout and authorize. Every route is bearer-authenticated
-    # through requireSessionAuth, which also accepts a registered client app's
-    # audience (acting only on that token's own session); authorize refuses
-    # such a token. register_args supplies the OIDC handler for the step-up
-    # start.
+    # code, OIDC), logout and authorize. RegisterSessionRoutes authenticates
+    # every route itself, so the group takes no authentication middleware: a
+    # bearer token, which here may also carry a registered client app's
+    # audience (acting only on that token's own session; authorize refuses
+    # such a token), and on authorize and logout alone, after the host
+    # cookie's request checks, the host cookie when no bearer is presented.
+    # register_args supplies the OIDC handler for the step-up start.
     - prefix: /v1/session
       handler: sessionHandler
       register: handlers.RegisterSessionRoutes
@@ -514,7 +517,6 @@ provides:
         - service:oidcHandler
       middleware:
         - requireOIDCConfirmed
-        - requireSessionAuth
 
     # /v1/impersonations — start (POST /), renew (POST /current/renew) and end
     # (DELETE /current) an impersonation session. Authorization is enforced at
@@ -573,15 +575,6 @@ provides:
     # opctx.AuthContext on the request context.
     - name: requireAuth
       constructor: auth.NewRequireAuth
-      args:
-        - service:authenticator
-
-    # requireSessionAuth is requireAuth for the /v1/session prefix: on an
-    # authorization host it also accepts a bearer whose audience is a
-    # registered client app (an app with a registered client origin), which
-    # every other prefix refuses.
-    - name: requireSessionAuth
-      constructor: auth.NewRequireSessionAuth
       args:
         - service:authenticator
 

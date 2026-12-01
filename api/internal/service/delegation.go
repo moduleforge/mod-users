@@ -82,6 +82,13 @@ type Delegation struct {
 	// Created is true when this call created the child, false when it reused
 	// the live child of the (parent, app) pair.
 	Created bool
+	// PrincipalID is the delegating principal.
+	PrincipalID int64
+	// Profile is the profile the child is gated and observed as.
+	Profile ProfileView
+	// ClientAppSlug and ClientAppName name the client app.
+	ClientAppSlug string
+	ClientAppName string
 }
 
 // AllowAuthorize counts one POST /v1/session/authorize call of the host
@@ -160,20 +167,13 @@ func (s *SessionService) DelegateInTx(ctx context.Context, tx pgx.Tx, in Delegat
 	if err != nil {
 		return Delegation{}, err
 	}
-	if parent.AppID.Valid {
-		if parentSC.appSlug != s.cfg.DefaultAudience {
-			return Delegation{}, ErrDelegationNotAllowed
-		}
-		origins, err := q.ListAppClientOrigins(ctx, parent.AppID.Int64)
-		if err != nil {
-			return Delegation{}, fmt.Errorf("sessions: list parent app origins: %w", err)
-		}
-		if len(origins) > 0 {
-			return Delegation{}, ErrDelegationNotAllowed
-		}
+	if host, err := s.isHostAudienceSession(ctx, q, parent, parentSC.appSlug); err != nil {
+		return Delegation{}, err
+	} else if !host {
+		return Delegation{}, ErrDelegationNotAllowed
 	}
 
-	appID, origin, err := s.resolveClient(ctx, tx, q, parent, in)
+	app, origin, err := s.resolveClient(ctx, tx, q, parent, in)
 	if err != nil {
 		return Delegation{}, err
 	}
@@ -185,11 +185,12 @@ func (s *SessionService) DelegateInTx(ctx context.Context, tx pgx.Tx, in Delegat
 		return Delegation{}, fmt.Errorf("sessions: begin delegation savepoint: %w", err)
 	}
 	defer func() { _ = sp.Rollback(ctx) }()
-	child, created, err := s.findOrCreateChild(ctx, sp, parent, appID)
+	child, created, err := s.findOrCreateChild(ctx, sp, parent, app.ID)
 	if err != nil {
 		return Delegation{}, err
 	}
-	if err := s.gateDelegation(ctx, sp, child, created, parent, in.ActingProfileUUID); err != nil {
+	profile, err := s.gateDelegation(ctx, sp, child, created, parent, in.ActingProfileUUID)
+	if err != nil {
 		return Delegation{}, err
 	}
 	if err := sp.Commit(ctx); err != nil {
@@ -204,7 +205,10 @@ func (s *SessionService) DelegateInTx(ctx context.Context, tx pgx.Tx, in Delegat
 	if err != nil {
 		return Delegation{}, err
 	}
-	return Delegation{Code: issued.Code, RedirectOrigin: origin, ChildSessionUUID: child.Uuid, Created: created}, nil
+	return Delegation{
+		Code: issued.Code, RedirectOrigin: origin, ChildSessionUUID: child.Uuid, Created: created,
+		PrincipalID: child.PrincipalID, Profile: profile, ClientAppSlug: app.Slug, ClientAppName: app.Name,
+	}, nil
 }
 
 // lockDelegationParent locks and loads the delegating session and checks it
@@ -234,32 +238,39 @@ func (s *SessionService) lockDelegationParent(ctx context.Context, tx pgx.Tx, q 
 	return parent, nil
 }
 
+// delegationClient is the client app a delegation targets.
+type delegationClient struct {
+	ID   int64
+	Slug string
+	Name string
+}
+
 // resolveClient resolves the client app and the registered origin the code is
 // delivered to.
-func (s *SessionService) resolveClient(ctx context.Context, tx pgx.Tx, q usersdb.Querier, parent usersdb.Session, in DelegateInput) (int64, string, error) {
+func (s *SessionService) resolveClient(ctx context.Context, tx pgx.Tx, q usersdb.Querier, parent usersdb.Session, in DelegateInput) (delegationClient, string, error) {
 	slug := strings.TrimSpace(in.ClientAppSlug)
 	if slug == "" || slug == s.cfg.DefaultAudience {
-		return 0, "", ErrClientNotRegistered
+		return delegationClient{}, "", ErrClientNotRegistered
 	}
 	app, err := s.coreQuerier(tx).GetAppBySlug(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, "", ErrClientNotRegistered
+		return delegationClient{}, "", ErrClientNotRegistered
 	}
 	if err != nil {
-		return 0, "", fmt.Errorf("sessions: resolve client app: %w", err)
+		return delegationClient{}, "", fmt.Errorf("sessions: resolve client app: %w", err)
 	}
 	if app.ArchivedAt != nil || (parent.AppID.Valid && parent.AppID.Int64 == app.ID) {
-		return 0, "", ErrClientNotRegistered
+		return delegationClient{}, "", ErrClientNotRegistered
 	}
 	rows, err := q.ListAppClientOrigins(ctx, app.ID)
 	if err != nil {
-		return 0, "", fmt.Errorf("sessions: list client origins: %w", err)
+		return delegationClient{}, "", fmt.Errorf("sessions: list client origins: %w", err)
 	}
 	origin, err := pickRedirectOrigin(rows, in.RedirectOrigin)
 	if err != nil {
-		return 0, "", err
+		return delegationClient{}, "", err
 	}
-	return app.ID, origin, nil
+	return delegationClient{ID: app.ID, Slug: app.Slug, Name: app.Name}, origin, nil
 }
 
 // pickRedirectOrigin chooses the registered origin a code goes to: requested
@@ -349,27 +360,28 @@ func (s *SessionService) findOrCreateChild(ctx context.Context, tx pgx.Tx, paren
 }
 
 // gateDelegation runs the client app's login gate for the child as sign-in
-// does, and observes a newly created child as its acting profile.
-func (s *SessionService) gateDelegation(ctx context.Context, tx pgx.Tx, child usersdb.Session, created bool, parent usersdb.Session, acting uuid.UUID) error {
+// does, observes a newly created child as its acting profile, and returns that
+// profile.
+func (s *SessionService) gateDelegation(ctx context.Context, tx pgx.Tx, child usersdb.Session, created bool, parent usersdb.Session, acting uuid.UUID) (ProfileView, error) {
 	q := s.usersQ(tx)
 	sc, err := s.loadSessionContext(ctx, tx, child)
 	if err != nil {
-		return err
+		return ProfileView{}, err
 	}
 	user, err := q.GetUserByEntityID(ctx, child.PrincipalID)
 	if err != nil {
-		return fmt.Errorf("sessions: load user: %w", err)
+		return ProfileView{}, fmt.Errorf("sessions: load user: %w", err)
 	}
 	credDefault, err := factorDefaultProfile(ctx, q, child.ID)
 	if err != nil {
-		return err
+		return ProfileView{}, err
 	}
 	landed, views, err := s.land(ctx, tx, sc, landingInput{
 		credentialDefaultProfileID: credDefault,
 		userDefaultProfileID:       user.DefaultProfileID.Int64,
 	})
 	if err != nil {
-		return err
+		return ProfileView{}, err
 	}
 	if acting != uuid.Nil {
 		if v, ok := findView(views, acting); ok && v.Available {
@@ -377,17 +389,17 @@ func (s *SessionService) gateDelegation(ctx context.Context, tx pgx.Tx, child us
 		}
 	}
 	if len(views) == 0 {
-		return ProfileUnavailable("not_held")
+		return ProfileView{}, ProfileUnavailable("not_held")
 	}
 	if landed == nil && sc.inviteOnly && !anyAvailable(views) && anyGateLocked(views) {
-		return ErrAppLoginNotGranted
-	}
-	if !created {
-		return nil
+		return ProfileView{}, ErrAppLoginNotGranted
 	}
 	actor := views[0]
 	if landed != nil {
 		actor = *landed
 	}
-	return s.observeLogin(ctx, tx, child, actor.id, map[string]any{"parent_session_uuid": parent.Uuid.String()})
+	if !created {
+		return actor, nil
+	}
+	return actor, s.observeLogin(ctx, tx, child, actor.id, map[string]any{"parent_session_uuid": parent.Uuid.String()})
 }

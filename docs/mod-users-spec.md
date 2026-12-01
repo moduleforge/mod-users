@@ -209,7 +209,7 @@ The guest later upgrades in place with `POST /v1/me/upgrade` (email, password, g
 
 ## General features
 
-- **All authenticated endpoints require a valid bearer access token.** The token is passed as `Authorization: Bearer <token>`. No route reads an authentication cookie. Endpoints explicitly marked `security: []` in the OpenAPI spec (health probes, the `/v1/auth` sign-in and token routes, provider listing, bootstrap) are the only public endpoints.
+- **All authenticated endpoints require a valid bearer access token.** The token is passed as `Authorization: Bearer <token>`. The one authentication cookie is the host cookie, which only `POST /v1/session/authorize` and `POST /v1/session/logout` read, behind same-origin and JSON request checks, and only when no bearer is presented (see [The host cookie](./architecture/sessions-and-tokens.md#the-host-cookie)). Endpoints explicitly marked `security: []` in the OpenAPI spec (health probes, the `/v1/auth` sign-in and token routes, provider listing, bootstrap) are the only public endpoints.
 
 - **Every request is re-checked against the database.** The access token is a carrier for a server-side session (or a non-interactive credential); the session or credential and the acting profile are checked on every request in one round trip, so a revocation, a disabled principal or a party policy change takes effect on the next request. See [Sessions and tokens](./architecture/sessions-and-tokens.md#per-request-liveness).
 

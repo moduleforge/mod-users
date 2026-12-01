@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/moduleforge/core-api/apiresp"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	"github.com/moduleforge/mod-users/api/internal/server"
@@ -45,8 +47,9 @@ type authorizeRequest struct {
 	// RedirectOrigin optionally names the registered origin of the client app
 	// that receives the code; required when the app registered several.
 	RedirectOrigin string `json:"redirect_origin,omitempty"`
-	// Confirm is the host-cookie confirmation flag. A bearer-authenticated
-	// call ignores it.
+	// Confirm is the host cookie path's confirmation: a cookie-authenticated
+	// call without it answers the account to confirm and issues no code. A
+	// bearer-authenticated call ignores it.
 	Confirm bool `json:"confirm,omitempty"`
 }
 
@@ -95,24 +98,43 @@ type authorizeResponse struct {
 // code in its fragment. The caller's session must be a live host session (not
 // delegated, not an impersonation, with the host's own audience; a token
 // carrying a registered client app's audience is refused here even though the
-// session routes authenticate it). The
-// redirect target is built only from the app's registered origins.
+// session routes authenticate it). The redirect target is built only from the
+// app's registered origins.
 //
-// Order: 401 (no or dead session), 400 (request shape), 429 (the per-session
-// limit, counted on every call), then the 403 refusals: users.delegation_not_
-// allowed, users.client_not_registered (an unknown, archived or origin-less
-// app, or an unregistered redirect_origin, answered identically) and
-// users.app_login_not_granted; the step-up action when the app's gate needs a
-// fresher authentication. Every answer carries Cache-Control: no-store, and no
-// error carries a redirect_url or a code.
+// The caller is a bearer token or, when none is presented, the host cookie
+// (hostSessionGate, which also runs the request checks before either). On the
+// cookie path a request without confirm: true runs every check and answers
+// 200 {confirmation_required: true, account, client_app} with no code; the
+// host GUI asks the user to confirm and re-posts with confirm: true, which
+// runs every check again and issues the code. The bearer path ignores
+// confirm.
+//
+// Order: 403 (request checks), 401 (no or dead session), 400 (request
+// shape), 429 (the per-session limit, counted on every call), then the 403
+// refusals: users.delegation_not_allowed, users.client_not_registered (an
+// unknown, archived or origin-less app, or an unregistered redirect_origin,
+// answered identically) and users.app_login_not_granted; the step-up action
+// when the app's gate needs a fresher authentication. Every answer carries
+// Cache-Control: no-store, and no error carries a redirect_url or a code.
 func (h *SessionHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	id, ok := identity(w, r)
-	if !ok {
-		return
+	var (
+		sessionID      int64
+		acting         uuid.UUID
+		clientAudience bool
+	)
+	hs, viaCookie := cookieSessionFromContext(r.Context())
+	if viaCookie {
+		sessionID = hs.SessionID
+	} else {
+		id, ok := identity(w, r)
+		if !ok {
+			return
+		}
+		sessionID, acting, clientAudience = id.SessionID, id.ProfileUUID, id.ClientAudience
 	}
 	// Every call counts toward the limit, refused ones included.
-	allowed := h.sessions.AllowAuthorize(id.SessionID)
+	allowed := h.sessions.AllowAuthorize(sessionID)
 	var req authorizeRequest
 	if !server.Decode(w, r, &req, apiresp.WithMaxBytes(maxAuthorizeBody)) {
 		return
@@ -123,19 +145,29 @@ func (h *SessionHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		}})
 		return
 	}
-	if id.ClientAudience {
+	if clientAudience {
 		// A registered client app's token authenticates on the session routes
 		// but never delegates: authorize is for host-audience sessions only.
 		writeError(w, r, svc.ErrDelegationNotAllowed)
 		return
 	}
-	out, err := h.sessions.Authorize(r.Context(), svc.DelegateInput{
-		ParentSessionID:   id.SessionID,
+	in := svc.DelegateInput{
+		ParentSessionID:   sessionID,
 		ClientAppSlug:     req.ClientID,
 		CodeChallenge:     req.CodeChallenge,
 		RedirectOrigin:    req.RedirectOrigin,
-		ActingProfileUUID: id.ProfileUUID,
-	})
+		ActingProfileUUID: acting,
+	}
+	if viaCookie && !req.Confirm {
+		conf, err := h.sessions.AuthorizePreview(r.Context(), in)
+		if err != nil {
+			writeAuthorizeError(w, r, err)
+			return
+		}
+		apiresp.WriteJSON(w, http.StatusOK, conf)
+		return
+	}
+	out, err := h.sessions.Authorize(r.Context(), in)
 	if err != nil {
 		writeAuthorizeError(w, r, err)
 		return

@@ -30,3 +30,10 @@ SELECT EXISTS (
 -- The registration of an origin for the app with the given slug; no row when
 -- the app does not exist or has not registered the origin.
 SELECT * FROM mod_users.app_client_origin_for_slug(@app_slug::text, @origin::text);
+
+-- name: AnyAppClientOriginRegistered :one
+-- Whether any client app registered an origin: an authorization host that
+-- serves authorize for client apps.
+SELECT EXISTS (
+    SELECT 1 FROM mod_users.app_client_origins
+) AS registered;

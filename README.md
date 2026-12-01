@@ -36,7 +36,7 @@ For embedding the components in an app (configuration, routes, Next.js and React
 
 ## Configuration
 
-Access tokens are EdDSA (Ed25519) JWTs that carry a server-side session or non-interactive credential; the session or credential and the acting profile are re-checked on every request, so a revocation takes effect on the next request. Bearer tokens only: no route reads an authentication cookie. Settings (see [docs/jwt-eddsa.md](./docs/jwt-eddsa.md); full list in `.env.example`):
+Access tokens are EdDSA (Ed25519) JWTs that carry a server-side session or non-interactive credential; the session or credential and the acting profile are re-checked on every request, so a revocation takes effect on the next request. Every route authenticates with a bearer token; on an authorization host, `POST /v1/session/authorize` and `POST /v1/session/logout` alone also accept the host cookie `mf_host_session`, which a host sign-in sets (see [The host cookie](./docs/architecture/sessions-and-tokens.md#the-host-cookie)). Settings (see [docs/jwt-eddsa.md](./docs/jwt-eddsa.md); full list in `.env.example`):
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -100,7 +100,7 @@ Ending a profile (an administrator ending it, or the holder declining or leaving
 - [docs/architecture/sessions-and-tokens.md](./docs/architecture/sessions-and-tokens.md) — sessions as the revocation unit, the access-token carrier, liveness, refresh lineages, step-up, impersonation and the setup-token bootstrap
 - [docs/jwt-eddsa.md](./docs/jwt-eddsa.md) — EdDSA JWT signing, verify-only deployment, key rotation, and the `JWT_*` configuration
 - [docs/cors.md](./docs/cors.md) — CORS default-deny policy, `CORS_ORIGINS` / `DEPLOY_MODE` behavior, and the upgrade note for deployments that relied on the implicit wildcard
-- [docs/cookie-path.md](./docs/cookie-path.md) — `USERS_COOKIE_PATH`, the `oidc_state` cookie Path, and the strip-prefix proxy example
+- [docs/cookie-path.md](./docs/cookie-path.md) — `USERS_COOKIE_PATH`, the `oidc_state` and host cookie paths, and the strip-prefix proxy example
 - [docs/consumer-upgrade-notes.md](./docs/consumer-upgrade-notes.md) — API, configuration and behaviour changes for consumers that compose, embed or verify tokens from this module, plus known limits
 - [docs/project-structure.md](./docs/project-structure.md) — directory layout and sub-project conventions
 - [model/README.md](./model/README.md) — Postgres schema, goose migrations, and sqlc-generated queries

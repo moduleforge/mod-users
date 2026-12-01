@@ -179,11 +179,13 @@ type AuthConfig struct {
 
 	// CookiePath is the public base path (e.g. "/manage") under which this
 	// API is reachable when a proxy strips the mount prefix. When set, the
-	// oidc_state cookie Path is CookiePath + "/v1/auth/oidc/" instead of being
-	// derived from the request URL. Empty (the default) keeps the
-	// request-derived behaviour. Env var USERS_COOKIE_PATH; validated by
-	// ValidateCookieBasePath at load time. The oidc_state cookie is the only
-	// cookie this module sets; no route reads an authentication cookie.
+	// oidc_state cookie Path is CookiePath + "/v1/auth/oidc/", and the host
+	// cookie's two paths are CookiePath + "/v1/session/authorize" and
+	// CookiePath + "/v1/session/logout", rather than being derived from the
+	// request URL. Empty (the default) keeps the request-derived behaviour.
+	// Env var USERS_COOKIE_PATH; validated by ValidateCookieBasePath at load
+	// time. Only authorize and logout read the host cookie; every other route
+	// authenticates with a bearer token alone.
 	CookiePath string
 
 	// AccessTokenTTL is the lifetime of an interactive access token

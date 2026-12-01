@@ -116,6 +116,37 @@ components:
         EdDSA access token from the token response of any sign-in (password,
         email code, OIDC handoff, refresh, client credentials) or step-up.
         Pass as `Authorization: Bearer <token>`.
+    hostCookie:
+      type: apiKey
+      in: cookie
+      name: mf_host_session
+      description: |
+        The host cookie: an opaque reference to a live host session, set by
+        a host sign-in on an authorization host that serves authorize for
+        client apps. Only `POST /v1/session/authorize` and
+        `POST /v1/session/logout` read it, only when the request presents no
+        bearer, and only after the request checks (same-origin by
+        `Sec-Fetch-Site`, or by `Origin` when that header is absent, and an
+        `application/json` body). The host GUI sends those calls on its own
+        origin with `credentials: 'same-origin'`. It never yields an access
+        token for the host.
+
+  # -------------------------------------------------------------------------
+  # Reusable headers
+  # -------------------------------------------------------------------------
+  headers:
+    SetHostCookie:
+      description: |
+        On an authorization host that serves authorize for client apps, a
+        sign-in that creates a new host session sets the host cookie twice,
+        with one value: `mf_host_session=<value>; Path=<base>/v1/session/authorize`
+        and `...; Path=<base>/v1/session/logout`, each `HttpOnly; Secure;
+        SameSite=Strict` with no `Domain`, `Expires` at the session's expiry
+        and the matching `Max-Age`. `<base>` is `USERS_COOKIE_PATH`, or the
+        request's mount prefix when unset. The host GUI sends its sign-in
+        calls with `credentials: 'same-origin'` so the browser stores it.
+      schema:
+        type: string
 
   # -------------------------------------------------------------------------
   # Reusable schemas
@@ -603,8 +634,44 @@ components:
         confirm:
           type: boolean
           description: |
-            The host-cookie confirmation flag. A bearer-authenticated call
+            The host cookie path's confirmation. A cookie-authenticated call
+            without `confirm: true` answers an `AuthorizeConfirmation` and
+            issues no code; the host GUI asks the user to confirm the account
+            and re-posts with `confirm: true`. A bearer-authenticated call
             ignores it.
+
+    AuthorizeConfirmation:
+      type: object
+      required: [confirmation_required, account, client_app]
+      description: |
+        The cookie path's answer to an authorize call without `confirm: true`:
+        every authorize check passed, and the user is asked to continue as
+        `account` to `client_app`. No code is issued and no session is
+        created.
+      properties:
+        confirmation_required:
+          type: boolean
+          enum: [true]
+        account:
+          type: object
+          required: [email, profile]
+          properties:
+            email:
+              type: string
+              nullable: true
+              description: The account's primary email, null when it has none.
+            profile:
+              $ref: "#/components/schemas/ProfileView"
+        client_app:
+          type: object
+          required: [client_id, name]
+          properties:
+            client_id:
+              type: string
+              description: The client app's slug.
+            name:
+              type: string
+              description: The client app's display name.
 
     AuthorizeResponse:
       type: object
@@ -1756,6 +1823,9 @@ paths:
       responses:
         "201":
           description: Bootstrapped; token response of a password session landing on the administrator profile.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1803,6 +1873,9 @@ paths:
       responses:
         "201":
           description: Registered; token response for the new session.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1835,6 +1908,9 @@ paths:
       responses:
         "200":
           description: Signed in.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1870,12 +1946,18 @@ paths:
       responses:
         "201":
           description: Guest created; token response plus the one-time `device_token`.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AnonymousTokenResponse"
         "200":
           description: Existing guest signed back in.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1927,6 +2009,9 @@ paths:
       responses:
         "200":
           description: Code valid; token response.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -2064,6 +2149,9 @@ paths:
       responses:
         "200":
           description: Token response.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -2490,7 +2578,24 @@ paths:
         session may call this route `AUTH_AUTHORIZE_RATE_LIMIT` times per
         minute (default 30); every call counts, refused ones included.
 
-        Errors, in order: 401 for no live session; 400 `invalid_input` for a
+        The caller authenticates with a bearer token or, when it presents no
+        `Authorization` header, with the host cookie (`mf_host_session`),
+        sent by the host GUI on its own origin with
+        `credentials: 'same-origin'`. Every request, either way, must first
+        pass the request checks: `Sec-Fetch-Site: same-origin`, or, when
+        `Sec-Fetch-Site` is absent, an `Origin` equal to the host's own
+        origin; and `Content-Type: application/json`. On the cookie path a
+        call without `confirm: true` runs every check below and answers
+        `AuthorizeConfirmation` with no code; the re-post with
+        `confirm: true` runs them again and answers the redirect URL. The
+        bearer path ignores `confirm`. A bearer that fails verification
+        never falls back to the cookie.
+
+        Errors, in order: 403 `forbidden` (no detail) for a request failing
+        the request checks, before any bearer is verified or cookie read;
+        401 for no live session (no bearer and no live host cookie, more than
+        one `mf_host_session` cookie, or a bearer that fails verification);
+        400 `invalid_input` for a
         malformed request (per-field codes `users.client_id_required`,
         `users.code_challenge_required`, `users.code_challenge_invalid`,
         `users.code_challenge_method_invalid`, `users.state_required`,
@@ -2506,6 +2611,23 @@ paths:
         needs a fresher authentication.
       tags: [Session]
       operationId: authorize
+      security:
+        - bearerAuth: []
+        - hostCookie: []
+      parameters:
+        - name: Sec-Fetch-Site
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Must be `same-origin` when present.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: |
+            Must equal the host's own origin when `Sec-Fetch-Site` is absent.
       requestBody:
         required: true
         content:
@@ -2514,7 +2636,9 @@ paths:
               $ref: "#/components/schemas/AuthorizeRequest"
       responses:
         "200":
-          description: The redirect URL carrying the one-time code.
+          description: |
+            The redirect URL carrying the one-time code, or, on the cookie
+            path without `confirm: true`, the account to confirm.
           headers:
             Cache-Control:
               schema:
@@ -2523,7 +2647,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthorizeResponse"
+                oneOf:
+                  - $ref: "#/components/schemas/AuthorizeResponse"
+                  - $ref: "#/components/schemas/AuthorizeConfirmation"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2545,18 +2671,43 @@ paths:
     post:
       summary: Log out
       description: |
-        Revokes the caller's session (revoke reason `logout`) and its refresh
+        Revokes one session (revoke reason `logout`) and its refresh
         lineages. A host session's logout also revokes every app session
         delegated from it (revoke reason `parent_revoked`). A delegated child's
         logout (an in-app logout) revokes that child only: the host session and
         the other apps' sessions stay live. The body is ignored.
+
+        With a bearer token, the bearer's session ends; the host cookie, when
+        the request carries it, is cleared only when it resolves that same
+        session, and is otherwise left with its session untouched. With only
+        the host cookie (the host GUI, on its own origin with
+        `credentials: 'same-origin'`), the session the cookie resolves ends
+        and the cookie is cleared (`Max-Age=0` on both of its paths, with the
+        attributes it was set with). A request carrying the host cookie must
+        pass the request checks (`Sec-Fetch-Site: same-origin`, or the
+        host's own `Origin` when that header is absent, and
+        `Content-Type: application/json`), or it answers 403 `forbidden` and
+        ends nothing; a client SPA's logout carries no cookie and is not
+        checked. More than one `mf_host_session` cookie answers 401.
       tags: [Session]
       operationId: logout
+      security:
+        - bearerAuth: []
+        - hostCookie: []
       responses:
         "204":
           description: Session revoked.
+          headers:
+            Set-Cookie:
+              description: |
+                Present when the logout clears the host cookie: two
+                `mf_host_session=; Max-Age=0` cookies, one per path.
+              schema:
+                type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   # -- Impersonations (bearer) --
 

@@ -36,6 +36,7 @@ func authorizeBody(over map[string]any) string {
 func postAuthorize(r http.Handler, id *localauth.Identity, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/authorize", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	if id != nil {
 		req = req.WithContext(localauth.WithIdentity(req.Context(), id))
 	}
@@ -55,7 +56,7 @@ func hostIdentity() *localauth.Identity {
 func TestAuthorizeRequestShape(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, nil), nil)
+	RegisterSessionRoutes(r, NewSessionHandler(nil, nil, nil), nil)
 	for name, tc := range map[string]struct {
 		body, detail string
 	}{
@@ -98,7 +99,7 @@ func TestAuthorizeRateLimit(t *testing.T) {
 	t.Parallel()
 	sessions := svc.NewSessionService(nil, nil, nil, nil, nil, nil, nil, svc.SessionConfig{AuthorizeRateLimit: 2})
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(sessions, nil), nil)
+	RegisterSessionRoutes(r, NewSessionHandler(sessions, nil, nil), nil)
 	id := hostIdentity()
 
 	// Two calls are within the limit; the first is a 400 and still counts.
@@ -140,7 +141,7 @@ func TestAuthorizeRateLimit(t *testing.T) {
 func TestAuthorizeRefusesANonInteractiveCaller(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, nil), nil)
+	RegisterSessionRoutes(r, NewSessionHandler(nil, nil, nil), nil)
 	rec := postAuthorize(r, &localauth.Identity{PrincipalKind: localauth.PrincipalKindServiceAccount, CredentialID: 4}, authorizeBody(nil))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rec.Code)
@@ -154,7 +155,7 @@ func TestAuthorizeRefusesAClientAudience(t *testing.T) {
 	t.Parallel()
 	sessions := svc.NewSessionService(nil, nil, nil, nil, nil, nil, nil, svc.SessionConfig{AuthorizeRateLimit: 10})
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(sessions, nil), nil)
+	RegisterSessionRoutes(r, NewSessionHandler(sessions, nil, nil), nil)
 	id := hostIdentity()
 	id.ClientAudience = true
 	rec := postAuthorize(r, id, authorizeBody(nil))

@@ -1,8 +1,8 @@
-# OIDC State Cookie Path
+# Cookie Paths
 
 ## Purpose and scope
 
-How the mod-users API chooses the `Path` attribute of the `oidc_state` cookie, and how to set `USERS_COOKIE_PATH` when a reverse proxy strips the public mount prefix before requests reach the API.
+How the mod-users API chooses the `Path` attribute of the `oidc_state` cookie and of the host cookie (`mf_host_session`), and how to set `USERS_COOKIE_PATH` when a reverse proxy strips the public mount prefix before requests reach the API.
 
 ## Default behavior
 
@@ -30,6 +30,10 @@ example.com {
 USERS_COOKIE_PATH=/manage
 AUTH_OAUTH_REDIRECT_BASE_URL=https://example.com/manage
 ```
+
+## Host cookie paths
+
+The host cookie is set twice with one value, once per endpoint that reads it: `Path=<base>/v1/session/authorize` and `Path=<base>/v1/session/logout`. With `USERS_COOKIE_PATH` set, `<base>` is that value. Unset, `<base>` is whatever the request path carries before its first `/v1/` segment (empty for a root mount), provided that prefix is itself a valid base path. Every route that sets the cookie (the sign-in routes) or clears it (logout) is under `/v1/`, so the set and the clear derive the same paths. With a stripping proxy, set `USERS_COOKIE_PATH`, or the browser never sends the cookie back to authorize and logout. The rest of the host cookie's rules are in [The host cookie](./architecture/sessions-and-tokens.md#the-host-cookie).
 
 ## Validation
 

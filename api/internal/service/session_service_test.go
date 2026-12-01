@@ -254,8 +254,9 @@ func TestSessionConfigFrom(t *testing.T) {
 			DefaultAudience: "aud", AccessTokenTTL: time.Hour, SessionMaxAge: 2 * time.Hour,
 			SessionIdleTimeout: 3 * time.Hour, ClientCredentialsTTL: 4 * time.Minute,
 			ImpersonationTTL: 5 * time.Minute, ImpersonationMax: 6 * time.Minute,
-			AuthorizeRateLimit: 7,
+			AuthorizeRateLimit: 7, CookiePath: "/manage",
 		},
+		Server: config.ServerConfig{GUIBaseURL: "HTTPS://Host.Example.test/manage/"},
 	}
 	got := SessionConfigFrom(cfg)
 	want := SessionConfig{
@@ -263,6 +264,9 @@ func TestSessionConfigFrom(t *testing.T) {
 		IdleTimeout: 3 * time.Hour, ClientCredentialsTTL: 4 * time.Minute,
 		ImpersonationTTL: 5 * time.Minute, ImpersonationMax: 6 * time.Minute,
 		AuthorizeRateLimit: 7,
+		// A host (AUTH_HOST_URL unset) issues host cookies; its origin is
+		// GUI_BASE_URL's.
+		IssueHostCookies: true, CookieBasePath: "/manage", HostOrigin: "https://host.example.test",
 	}
 	if got != want {
 		t.Errorf("SessionConfigFrom = %+v, want %+v", got, want)

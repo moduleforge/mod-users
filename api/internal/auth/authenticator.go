@@ -158,8 +158,8 @@ func NewAuthenticatorWithAppGate(pool *pgxpool.Pool, verifier *Verifier, cfg con
 }
 
 // bearerToken extracts the token of an "Authorization: Bearer <token>"
-// header, or returns ErrNoAuthHeader. No route reads an authentication
-// cookie.
+// header, or returns ErrNoAuthHeader. The authenticator reads no cookie: only
+// authorize and logout read the host cookie, through their own gate.
 func bearerToken(r *http.Request) (string, error) {
 	h := r.Header.Get("Authorization")
 	if !strings.HasPrefix(h, "Bearer ") {

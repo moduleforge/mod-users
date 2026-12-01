@@ -30,7 +30,7 @@ func TestRegisterSessionRoutesRemoteHostMountsNothing(t *testing.T) {
 	t.Parallel()
 	remote := &config.RemoteHost{APIBaseURL: "https://host.example.com", ClientID: "app-todo"}
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, remote), stepUpStub{})
+	RegisterSessionRoutes(r, NewSessionHandler(nil, remote, nil), stepUpStub{})
 
 	var mounted int
 	_ = chi.Walk(r, func(string, string, http.Handler, ...func(http.Handler) http.Handler) error {
@@ -54,7 +54,7 @@ func TestRegisterSessionRoutesRemoteHostMountsNothing(t *testing.T) {
 func TestRegisterSessionRoutesLocalHostMountsTheOIDCStepUpStart(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, nil), stepUpStub{})
+	RegisterSessionRoutes(r, NewSessionHandler(nil, nil, nil), stepUpStub{})
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/step-up/oidc/google/start", nil))
 	if rec.Code != http.StatusNoContent {
@@ -62,7 +62,7 @@ func TestRegisterSessionRoutesLocalHostMountsTheOIDCStepUpStart(t *testing.T) {
 	}
 
 	r = chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, nil), nil)
+	RegisterSessionRoutes(r, NewSessionHandler(nil, nil, nil), nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/step-up/oidc/google/start", nil))
 	if rec.Code != http.StatusNotFound {

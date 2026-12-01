@@ -256,7 +256,7 @@ func TestOrderOIDC_ComposedRouter_NoRequireAuth(t *testing.T) {
 		})
 		r.Route("/session", func(r chi.Router) {
 			r.Use(requireAuth)
-			session.RegisterSessionRoutes(r, session.NewSessionHandler(nil, nil), nil)
+			session.RegisterSessionRoutes(r, session.NewSessionHandler(nil, nil, nil), nil)
 		})
 		r.Route("/oidc-config", func(r chi.Router) { RegisterOIDCConfigRoutes(r, f.confirmer, f.providers) })
 		r.Route("/auth", func(r chi.Router) { authhandlers.RegisterRoutes(r, authH, nil) })

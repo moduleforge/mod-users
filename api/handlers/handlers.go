@@ -169,9 +169,10 @@ func RegisterMeRoutes(r chi.Router, h *MeHandler, link OIDCLinkStarter) {
 
 // NewSessionHandler constructs the /v1/session handler. remote is the
 // deployment's authorization host (config.AuthConfig.RemoteHost), nil when the
-// deployment is its own host.
-func NewSessionHandler(sessions *usersservice.SessionService, remote *config.RemoteHost) *SessionHandler {
-	return innersession.NewSessionHandler(sessions, remote)
+// deployment is its own host. authn authenticates the routes' bearer tokens
+// (RegisterSessionRoutes applies it itself).
+func NewSessionHandler(sessions *usersservice.SessionService, remote *config.RemoteHost, authn *auth.Authenticator) *SessionHandler {
+	return innersession.NewSessionHandler(sessions, remote, authn)
 }
 
 // OIDCStepUpStarter is the OIDC handler's start of the step-up flow, mounted
@@ -181,10 +182,13 @@ type OIDCStepUpStarter interface {
 	StepUpStart(w http.ResponseWriter, r *http.Request)
 }
 
-// RegisterSessionRoutes mounts the /v1/session routes on r; the caller applies
-// auth.NewRequireAuth first. stepUp may be nil (an untyped nil) when OIDC is
-// not wired, in which case the OIDC step-up start is not mounted. A client app
-// (a handler constructed with a remote authorization host) mounts no route.
+// RegisterSessionRoutes mounts the /v1/session routes on r and authenticates
+// them itself: a bearer token on every route, and on authorize and logout,
+// after the host cookie's request checks, the host cookie when no bearer is
+// presented. The caller applies no authentication middleware. stepUp may be
+// nil (an untyped nil) when OIDC is not wired, in which case the OIDC step-up
+// start is not mounted. A client app (a handler constructed with a remote
+// authorization host) mounts no route.
 func RegisterSessionRoutes(r chi.Router, h *SessionHandler, stepUp OIDCStepUpStarter) {
 	innersession.RegisterSessionRoutes(r, h, stepUp)
 }

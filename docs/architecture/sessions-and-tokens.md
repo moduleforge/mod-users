@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-This document records how `mod-users` turns a successful authentication into a revocable session, how that session is carried to the API as a short-lived access token, and how each request is re-checked against the database. It covers the `sessions` row as the unit of revocation, assurance (`acr`, `amr`, `auth_time`), per-request liveness and profile availability, login landing and profile switching, per-tab refresh lineages, step-up, the OIDC handoff code, client-credentials tokens, impersonation sessions and the setup-token bootstrap. It is written for developers who integrate with or change the module, and for operators who need to reason about what a revocation, a policy change or a key rotation does to live traffic.
+This document records how `mod-users` turns a successful authentication into a revocable session, how that session is carried to the API as a short-lived access token, and how each request is re-checked against the database. It covers the `sessions` row as the unit of revocation, assurance (`acr`, `amr`, `auth_time`), per-request liveness and profile availability, login landing and profile switching, per-tab refresh lineages, step-up, the OIDC handoff code, the host cookie, client-credentials tokens, impersonation sessions and the setup-token bootstrap. It is written for developers who integrate with or change the module, and for operators who need to reason about what a revocation, a policy change or a key rotation does to live traffic.
 
 The model is the one accepted in mod-core's [identity model ADR](https://github.com/moduleforge/mod-core/blob/main/docs/architecture/identity-model.md); this document records mod-users' share of it and the choices the implementation made on top. The data model, the authorization engine and the route list live in [architecture.md](../architecture.md) (see [Data model](../architecture.md#data-model), [API layer](../architecture.md#api-layer) and [Authentication flow](../architecture.md#authentication-flow)); key and configuration handling for the token signer is in [jwt-eddsa.md](../jwt-eddsa.md). SSH key credentials, which authenticate without a session, are in [ssh-keys.md](./ssh-keys.md).
 
@@ -17,10 +17,11 @@ The model is the one accepted in mod-core's [identity model ADR](https://github.
 7. [Refresh lineages](#refresh-lineages)
 8. [Step-up](#step-up)
 9. [The OIDC handoff code](#the-oidc-handoff-code)
-10. [Client-credentials tokens](#client-credentials-tokens)
-11. [Impersonation sessions](#impersonation-sessions)
-12. [Setup-token bootstrap](#setup-token-bootstrap)
-13. [Client contract](#client-contract)
+10. [The host cookie](#the-host-cookie)
+11. [Client-credentials tokens](#client-credentials-tokens)
+12. [Impersonation sessions](#impersonation-sessions)
+13. [Setup-token bootstrap](#setup-token-bootstrap)
+14. [Client contract](#client-contract)
 
 ## The session is the revocation unit
 
@@ -199,7 +200,34 @@ An OIDC sign-in never puts a token, or anything that refreshes one, in a redirec
 3. On a sign-in the callback creates the session and a one-time `login_handoff` challenge (60 second lifetime, single use) bound to the challenge from the state, and redirects to the frontend with `#handoff=<code>`. Link and step-up flows redirect with `#linked=1` and `#stepped_up=1`; a refusal redirects with `#error=<code>` (`account_exists_sign_in_and_link`, `no_account`, `authentication_failed` or `missing_email`).
 4. The browser posts the code and the verifier to `POST /v1/auth/handoff`. The module hashes the verifier, compares it in constant time and, if it matches, consumes the code and returns the token response. A missing verifier is `400`. A spent, expired or unknown code, and a wrong or malformed verifier, are all `401 users.invalid_credentials`, and a wrong or malformed verifier spends the code, so each code admits one verifier attempt; a request with no verifier is refused before the code is read and leaves it usable. An intercepted code is useless without the verifier that never left the originating browser.
 
-The `oidc_state` cookie is the only cookie the module sets. It is an anti-forgery state for the redirect flow, not an authentication cookie, and its `Path` follows `USERS_COOKIE_PATH` (see [cookie-path.md](../cookie-path.md)).
+The `oidc_state` cookie is an anti-forgery state for the redirect flow, not an authentication cookie, and its `Path` follows `USERS_COOKIE_PATH` (see [cookie-path.md](../cookie-path.md)). The only authentication cookie is [the host cookie](#the-host-cookie), which only authorize and logout read.
+
+## The host cookie
+
+An authorization host sets the host cookie, `mf_host_session`, so single sign-on survives every host tab being closed: the host GUI's authorize page calls `POST /v1/session/authorize` with no bearer, the host resolves the host session from the cookie, and the user confirms the account before a client app receives a code. The rules follow the [auth host design contract](../mf-standards/architecture/auth-host-design.md#host-cookie), and the cookie is a security-review item.
+
+| Attribute | Value |
+|---|---|
+| Name | `mf_host_session` |
+| Value | 256 bits from the CSPRNG as 43 unpadded base64url characters. It is an opaque reference to one host session, never a token. The database keeps only its SHA-256 digest, one per host session (`mod_users.host_session_cookies`), and looks the cookie up by that digest |
+| Flags | `HttpOnly`, `Secure`, `SameSite=Strict`, no `Domain` attribute (host-only). Browsers treat `localhost` and `*.localhost` as secure contexts, so `Secure` holds on a local `http` front door too |
+| `Path` | Two cookies with one value: `<base>/v1/session/authorize` and `<base>/v1/session/logout`, where `<base>` is `USERS_COOKIE_PATH`, or the request's own prefix before `/v1/` when it is unset (see [cookie-path.md](../cookie-path.md)). No route is mounted beneath either path |
+| Lifetime | `Expires` is the host session's `expires_at` and `Max-Age` the seconds left until it, so the cookie never outlives the session |
+| Cleared | `Max-Age=0` on both paths with the same attributes, by a host logout that ends the session the cookie resolves |
+
+**When it is set.** Every sign-in that creates a new host session sets it, on the sign-in's own response: password, email code, registration, guest sign-in, the first-run bootstrap, and the OIDC sign-in, whose session is created at the callback and gets its cookie from the `POST /v1/auth/handoff` exchange that hands it to the tab. Each sets a fresh value for its new session, which overwrites the browser's earlier cookie and leaves the earlier session untouched. Refresh, fork, switch and step-up create no host session and set nothing. A session gets the cookie only when it is a host session (no `parent_session_id`, no `impersonator_session_id`, and the host's own audience: no app, or the app named by `AUTH_DEFAULT_AUDIENCE` with no registered client origin), only on an authorization host (`AUTH_HOST_URL` unset; a client app mounts no sign-in route and never issues it), and only while the host serves authorize for client apps, which means some client app has a registered origin in `mod_users.app_client_origins`. A singleton host, with no registered client origin, sets none.
+
+**Who reads it.** Only `POST /v1/session/authorize` and `POST /v1/session/logout`, through their own gate in the session handler; every other route, including the other `/v1/session` routes and every business route, authenticates with a bearer token alone. The gate runs in this order:
+
+1. The request checks, on every authorize request and on every logout request that carries the cookie: `Sec-Fetch-Site` is `same-origin`, or, when that header is absent, `Origin` equals the host's own origin (the origin of `GUI_BASE_URL`, because the host serves its GUI and API from one origin); and the content type is `application/json`. A repeated header, an absent or `null` `Origin`, or any other `Sec-Fetch-Site` value fails. A failure answers `403 forbidden` before any bearer is verified or cookie read, and a refused logout ends nothing. A client SPA's logout is a non-credentialed CORS bearer call that carries no cookie, so the checks do not apply to it.
+2. A request with an `Authorization` header authenticates with the bearer alone. A bearer that fails verification answers `401` and never falls back to the cookie.
+3. Otherwise exactly one cookie must be present and resolve a live host session (unrevoked and before `expires_at`). Two or more `mf_host_session` cookies, a value of the wrong shape, an unknown digest, or a dead session answer `401 unauthenticated`.
+
+**Authorize by cookie.** The resolved session goes through every check a bearer-authenticated authorize runs (host audience, not delegated, not an impersonation, the client registration, the `login` grant, the per-session rate limit), with the landing chain choosing the acting profile. Without `confirm: true` it answers `200 {confirmation_required: true, account: {email, profile}, client_app: {client_id, name}}` and issues no code; the check runs in a transaction that is rolled back, so it leaves no child session behind. The host GUI asks "Continue as <account> to <app>" and re-posts with `confirm: true`, which runs every check again and answers the `redirect_url` with the code. The confirmation is a user-facing prompt, not an enforced check. The bearer path ignores `confirm`. The cookie never yields a host access token: authorize answers a code for a client app's delegated session only.
+
+**Logout.** A logout with only the cookie ends the session the cookie resolves (with its delegated and impersonation children) and clears the cookie. A logout with a bearer ends the bearer's session and clears the cookie only when the cookie resolves that same session; any other cookie, and its session, are left alone, and two cookies answer `401`. A delegated child's logout (an in-app logout) carries no cookie and clears nothing. Every logout removes the ended session's digest row.
+
+**Hosts on one machine.** The cookie is host-only and every host's `Path` values are the same, so hosts never share it only because each is reached on a hostname of its own. Production hosts have distinct hostnames; a local run gives each host a distinct `*.localhost` name through its front door (for example `mfmanager.localhost`), never a bare `localhost` with a different port, because cookies ignore ports. A host must not share a registrable parent domain with subdomains outside the deployment's control: a sibling subdomain can set a parent-domain `mf_host_session` that the browser sends beside the host's own, which the host refuses (`401`) until the user clears the site's cookies. The `__Host-` prefix is not used, because it requires `Path=/`.
 
 ## Client-credentials tokens
 
@@ -234,7 +262,7 @@ Whichever step completes last clears the token. From then on OIDC configuration 
 
 ## Client contract
 
-The API accepts only `Authorization: Bearer`; no route reads an authentication cookie. A client holds its tokens per tab (memory or `sessionStorage`), never in `localStorage` or a cookie, and sends every request with `credentials: 'omit'`. A new tab obtains a lineage by forking from an access token a sibling tab hands over (never a refresh token), or by signing in. On `401 users.profile_unavailable` it shows the lock reason and remedy; on `401 users.session_revoked` and `401 users.refresh_reuse` it signs out; on `409 users.step_up_required` it runs a step-up and retries once.
+The API authenticates with `Authorization: Bearer`; the only cookie it reads for authentication is [the host cookie](#the-host-cookie), on authorize and logout alone. A client holds its tokens per tab (memory or `sessionStorage`), never in `localStorage` or a cookie, and sends every request with `credentials: 'omit'`, apart from the host GUI's own calls to its host: its sign-in calls (which set the host cookie), `POST /v1/session/authorize` and `POST /v1/session/logout` are same-origin and send `credentials: 'same-origin'`, because a browser neither stores nor sends a cookie for a request with `credentials: 'omit'`. A new tab obtains a lineage by forking from an access token a sibling tab hands over (never a refresh token), or by signing in. On `401 users.profile_unavailable` it shows the lock reason and remedy; on `401 users.session_revoked` and `401 users.refresh_reuse` it signs out; on `409 users.step_up_required` it runs a step-up and retries once.
 
 There is one deliberate exception to `credentials: 'omit'`: the two OIDC authorize-URL start calls, `POST /v1/me/credentials/oidc/{provider}/start` (link) and `POST /v1/session/step-up/oidc/{provider}/start` (step-up), set the signed `oidc_state` cookie that the redirect callback validates, and a browser discards a cross-origin `Set-Cookie` unless the request sends `credentials: 'include'`. Both calls still carry the Bearer token, and the cookie is anti-forgery state rather than authentication, so the contract (no authentication cookie) is intact. The API does not change for this. The sign-in start is a plain browser navigation (`GET /v1/auth/oidc/{provider}/start`) and needs no exception. The client library's handling is in [`gui/README.md`](../../gui/README.md).
 
