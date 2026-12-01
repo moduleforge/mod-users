@@ -47,3 +47,10 @@ doc_only: true
 - After the spec.
 - After sessions-and-tokens and README.
 - After cors, consumer notes and the OKCp fix.
+
+## Status
+
+- Outcome: succeeded (2026-12-01). Doc-only.
+- Validation: non-goal grep shows only the reworded scoped non-goal; nonce-echo grep empty; `AUTH_HOST_URL` present in README, spec and consumer notes; banned-phrase and plan-path greps over added lines empty; link check reports an empty plan-links section, and its only broken links are the `docs/mf-standards` submodule paths, which are not checked out in the worktree.
+- Files: `docs/mod-users-spec.md`, `docs/architecture/sessions-and-tokens.md`, `README.md`, `docs/cors.md`, `docs/consumer-upgrade-notes.md`, `docs/oidc-troubleshooting.md`, `docs/architecture.md`.
+- Note: the baseline revokes `EXECUTE` from `PUBLIC` on `session_liveness` and `owning_party_gate` only; `access_row_permitted` is an INVOKER wrapper without that revoke. The docs state the revoke for the two definer functions and the grant need for all three.

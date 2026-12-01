@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-How the mod-users API decides which browser origins may call it cross-origin, the `CORS_ORIGINS` and `DEPLOY_MODE` settings that control it, and what changed for deployments that relied on the old implicit wildcard.
+How the mod-users API decides which browser origins may call it cross-origin, the `CORS_ORIGINS` and `DEPLOY_MODE` settings that control it, the dynamic policy for the registered client origins of an authorization host, and what changed for deployments that relied on the old implicit wildcard.
 
 ## Policy
 
@@ -25,6 +25,20 @@ Entries are bare `scheme://host[:port]` origins: no trailing slash and no path, 
 The wildcard is never combined with credentials. Every mode except `local` counts as production-like for this guard.
 
 Known limit: in `local` mode only the bare `*` (or an empty value) gets the credential-free wildcard. A pattern entry such as `https://*.example.com` is not rejected there; it is passed to the CORS library as a pattern and reflected with credentials.
+
+## Client origins on an authorization host
+
+An authorization host also allows the browser origins its client apps register in `mod_users.app_client_origins`, and only an app that is not archived counts. The policy applies to a request whose `Origin` is a registered client origin and whose path is one of:
+
+- `POST /v1/auth/token`;
+- `POST /v1/auth/handoff`;
+- `GET /v1/session` and every `/v1/session/*` route except `POST /v1/session/authorize`.
+
+For those requests the response echoes that exact origin in `Access-Control-Allow-Origin`, adds `Vary: Origin`, answers the preflight, allows the `Accept`, `Authorization`, `Content-Type` and `X-Request-ID` request headers, and never sends `Access-Control-Allow-Credentials`. A client app calls these host-only operations with its bearer token and `credentials: 'omit'`, so it needs no cookie. A registered client origin gets no CORS headers on any other route, even when `CORS_ORIGINS` lists it. An origin that is not registered, and every route outside the list above, keeps the static policy in the table above unchanged. The registry is consulted only when its answer changes the outcome, and a failed lookup serves the request with no CORS headers.
+
+The host's GUI and API are served from one origin by a front door that routes by URL path: the API paths `/v1/*`, `/healthz`, `/readyz` and the discovery endpoints go to the API service, and everything else, with the GUI at `/`, goes to the GUI service. The host cookie's authorize and logout calls, and the host GUI's own sign-in calls, including the handoff exchange (`POST /v1/auth/handoff` with `credentials: 'same-origin'`, which stores the `mf_host_session` cookie), are therefore same-origin and need no credentialed CORS. A handoff from a client app, or any cross-origin handoff, sends `credentials: 'omit'` and stores no cookie.
+
+The static policy for an explicit `CORS_ORIGINS` list keeps `Access-Control-Allow-Credentials: true`. The host cookie does not depend on it, and the dynamic client-origin policy never allows credentials.
 
 ## Behavior change for existing deployments
 
