@@ -57,25 +57,6 @@ items:
           D35 says the registered client origins are admitted on a short list of host routes that take a bearer token. Two of the listed routes do not take one: POST /v1/auth/handoff authenticates with the code and PKCE verifier, and POST /v1/auth/token (refresh grant) with the refresh token in the body. api/internal/server/client_cors.go allows POST /v1/auth/token, POST /v1/auth/handoff and GET /v1/session plus every /v1/session/* route except POST /v1/session/authorize, which is the same list cors.md and README give. D35 also omits two behaviours the code and cors.md state: a registered client origin gets no CORS headers on any other route even when CORS_ORIGINS lists it, and a failed registry lookup serves the request with no CORS headers.
         recommendation:
           Reword D35 to name the routes (token, handoff, and the session routes except authorize) instead of describing them as bearer-token routes, and add one clause that other routes and a failed lookup get no CORS headers.
-    - title: 'plan-added: "...an onUnauthenticated handler…'
-      id: yXyt
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - plan/phase:doc-updates
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: docs/mod-users-spec.md
-        lines: 166
-        severity: suggestion
-        confidence: high
-        concerns: documentation
-        description:
-          plan-added: "...an onUnauthenticated handler that replaces the default redirect." -- Legitimate: technical override behaviour, not history. (The line was touched by this plan for other content.)
-        recommendation:
-          No change needed.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
@@ -1054,4 +1035,15 @@ closed:
       title: 'pre-existing: "A tracked, planned follow-up…'
       disposition: promoted
       ref: 6Dgm
+      date: "2026-12-01"
+    - id: yXyt
+      title: 'plan-added: "...an onUnauthenticated handler…'
+      disposition: dismissed
+      reason: |-
+        Not actionable: the phrase is a current-model statement, not history. The line
+        docs/mod-users-spec.md:166 was changed by the plan (commit bc85fca0c3), but the plan's diff left
+        "an `onUnauthenticated` handler that replaces the default redirect" word for word. "Replaces"
+        describes runtime override behaviour: gui/src/lib/config.ts:61 documents the default
+        unauthenticated redirect applied when no `onUnauthenticated` handler is configured, and
+        gui/src/lib/api-host.test.ts:443 asserts the configured handler wins. No change needed.
       date: "2026-12-01"
