@@ -568,7 +568,7 @@ phases:
           findings:
             - 9db1
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-15-001
             commit: []
             merge: null
         - number: 2
