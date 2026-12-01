@@ -37,7 +37,8 @@ func (s *stack) hostSignIn(t *testing.T, path string, body any) *resp {
 }
 
 // hostCall posts body as JSON to path with headers, the bearer token when
-// non-empty, and one host cookie per value in cookies.
+// non-empty, and one host cookie per value in cookies. A "Host" key in headers
+// sets the request's r.Host.
 func (s *stack) hostCall(t *testing.T, path, token string, body any, headers map[string]string, cookies ...string) *resp {
 	t.Helper()
 	raw, err := json.Marshal(body)
@@ -47,6 +48,11 @@ func (s *stack) hostCall(t *testing.T, path, token string, body any, headers map
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
+		if http.CanonicalHeaderKey(k) == "Host" {
+			// The server reads the request host from r.Host, not from a header.
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	if token != "" {

@@ -27,3 +27,7 @@ security_review: required
 
 - Finding ZV8V: a finding in this plan's `plan/findings.yaml`.
 - Finding Sg8t: a finding in this plan's `plan/findings.yaml`.
+
+## Status
+
+Outcome: succeeded (2026-12-01). hostCall now maps a "Host" header key to req.Host; the multi-origin no-origin-named vector requires a non-200 refusal naming redirect_origin. Validation: matrix passes on an ephemeral postgres:16 container; mutations (redirect_url from r.Host, first-origin pick) each fail the test and were reverted; make lint passes. Files: api/internal/integration/host_cookie_integration_test.go, api/internal/integration/auth_host_security_integration_test.go.
