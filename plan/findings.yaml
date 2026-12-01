@@ -4,10 +4,10 @@ items:
       id: EIX7
       date: "2026-12-01"
       tags:
-        - type:ambiguity
+        - type:bug
         - plan/phase:users-gui-host-client
-        - priority:unspecified
-        - effort:unspecified
+        - priority:high
+        - effort:small
       text: 'Decision needed for the OIDC-return flow: the handoff call stays credentials omit per the manager list, but the sessions-and-tokens doc says OIDC-return host sessions get their mf_host_session cookie from the handoff exchange. Under omit the host GUI OIDC return page would not store the cookie. Manager to decide, next task or backlog.'
     - title: 'Unverified: gui/src/lib/remote-sign-in.ts rep'
       id: tUel
