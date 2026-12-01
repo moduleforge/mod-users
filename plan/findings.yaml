@@ -9,15 +9,6 @@ items:
         - priority:low
         - effort:small
       text: 'Baseline vs binding decision: the binding decision says access_row_permitted is REVOKEd from PUBLIC, but 0100_baseline.sql revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted is an INVOKER wrapper with no REVOKE. Docs state the revoke for the two DEFINER functions and an explicit EXECUTE grant for all three. Reconcile whether the baseline should also revoke the wrapper.'
-    - title: The host MFManager must pin its own AUTH_ACCE
-      id: AiQ2
-      date: "2026-12-01"
-      tags:
-        - type:ambiguity
-        - plan/phase:security-parity-and-docs
-        - priority:unspecified
-        - effort:unspecified
-      text: The host MFManager must pin its own AUTH_ACCEPTED_AUDIENCES is documented as a requirement, but startup enforces only the client-app side.
     - title: No followups were filed or fixed.
       id: QKvS
       date: "2026-12-01"
@@ -911,4 +902,15 @@ closed:
         resolve. The item came from an uninitialized task worktree, and the main checkout's
         older pin is only a pin-ordering difference that disappears when the branch merges.
         Pin SHAs are never hand-edited.
+      date: "2026-12-01"
+    - id: AiQ2
+      title: The host MFManager must pin its own AUTH_ACCE
+      disposition: dismissed
+      reason: |-
+        Not actionable. The plan scopes this as a documented host obligation only: overview
+        "What must change" item 3 says "plus the documented requirement that MFManager pins
+        its own list". README.md:56 and docs/consumer-upgrade-notes.md:155 state it
+        accurately as an obligation, and only the client-app side is claimed as
+        startup-enforced. Enforcing it belongs to the composing host (app-mfmanager), not
+        to this repo.
       date: "2026-12-01"
