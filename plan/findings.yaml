@@ -27,15 +27,6 @@ items:
         - priority:medium
         - effort:medium
       text: 'SessionService.DelegateInTx (api/internal/service/delegation.go) gates and observes a new delegated child as the profile the caller''s host token acts as when the client app admits it, but the token POST /v1/auth/handoff then issues (SessionService.ExchangeHandoff, api/internal/service/session_flows.go) acts as the landing-chain profile (factor credential default, user default, personal, only available), because mod_users.auth_challenges has no column carrying the chosen profile. A user acting as a party profile at the host can therefore land on the personal profile in the client app; the client can switch with POST /v1/session/switch. docs/mf-standards/architecture/auth-host-design.md does not specify the child''s acting profile. Recommendation: decide whether the child token should act as the host token''s profile; if so, carry the profile on the login_handoff challenge (a nullable profile column in model/migrations/sql/0100_baseline.sql) and prefer it in ExchangeHandoff when still available.'
-    - title: Host GUI credentials mode
-      id: NvSO
-      date: "2026-12-01"
-      tags:
-        - type:bug
-        - plan/phase:auth-host-server
-        - priority:high
-        - effort:medium
-      text: 'The users-gui API client sends every request with credentials: ''omit'' (gui/src/lib), so a browser neither stores the mf_host_session Set-Cookie the host''s sign-in responses carry (POST /v1/auth/login, /register, /email-code/verify, /anonymous, /handoff, /v1/bootstrap) nor sends the cookie to POST /v1/session/authorize and POST /v1/session/logout. On the host GUI''s own origin those calls must use credentials: ''same-origin'' and send Content-Type: application/json (logout included, since a cookie-carrying logout must pass the JSON request check), as docs/architecture/sessions-and-tokens.md "The host cookie" and "Client contract" describe. Without it the cookie-path single sign-on never engages.'
     - title: Authorize 401 error code
       id: plVm
       date: "2026-12-01"
@@ -572,4 +563,9 @@ closed:
         against a remote host (OIDC step-up from a client app is unsupported unless the contract doc
         defines it; surface a clear error)". A client SPA therefore never depends on the cross-origin
         oidc_state cookie.
+      date: "2026-12-01"
+    - id: NvSO
+      title: Host GUI credentials mode
+      disposition: promoted
+      ref: NvSO
       date: "2026-12-01"
