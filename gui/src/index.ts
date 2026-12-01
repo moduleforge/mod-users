@@ -41,6 +41,10 @@ export type {
   ResetPasswordRequest,
   RefreshTokenRequest,
   AuthorizeURL,
+  AuthorizeRequest,
+  AuthorizeRedirect,
+  AuthorizeConfirmation,
+  AuthorizeResponse,
   StartImpersonationRequest,
   UserView,
   UpdateMeRequest,
@@ -72,12 +76,26 @@ export {
   configureUsersApi,
   resetUsersApiConfig,
   getApiBaseUrl,
+  getAuthHostUrl,
   getStoredToken,
   clearStoredToken,
   getTokenStorageKey,
   USERS_TOKEN_KEY,
 } from './lib/config';
-export type { UsersApiConfig, UnauthenticatedContext } from './lib/config';
+export type {
+  UsersApiConfig,
+  UnauthenticatedContext,
+  AuthHostInfo,
+} from './lib/config';
+
+// ─── Authorization host: discovery and remote sign-in ────────────────────────
+export { discoverAuthHost } from './lib/auth-host';
+export {
+  signIn,
+  AUTOMATIC_SIGN_IN_WINDOW_MS,
+  SIGN_IN_LOOP_CODE,
+} from './lib/remote-sign-in';
+export type { SignInOptions, SignInResult } from './lib/remote-sign-in';
 
 // ─── Auth context ─────────────────────────────────────────────────────────────
 export {

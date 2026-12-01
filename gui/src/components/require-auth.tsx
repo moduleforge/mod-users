@@ -9,7 +9,10 @@ interface RequireAuthProps {
   /**
    * Called when the user is not authenticated. The consumer injects
    * framework-specific navigation. Defaults to a no-op so the component
-   * is usable in stories/tests without a router.
+   * is usable in stories/tests without a router, except in a client app of an
+   * authorization host, where the default is to start the remote sign-in
+   * (`useAuth().signIn({ automatic: true })`): such an app has no local login
+   * route to navigate to.
    */
   onUnauthenticated?: () => void;
   /**
@@ -32,8 +35,18 @@ export function RequireAuth({
   onUnauthenticated,
   onSelectionRequired,
 }: RequireAuthProps) {
-  const { user, isLoading, selectionRequired, profileLock, sessionError, retrySession } =
-    useAuth();
+  const {
+    user,
+    isLoading,
+    selectionRequired,
+    profileLock,
+    sessionError,
+    retrySession,
+    authHost,
+    signIn,
+    signInError,
+  } = useAuth();
+  const remote = authHost?.mode === 'remote';
 
   useEffect(() => {
     if (isLoading) return;
@@ -50,7 +63,15 @@ export function RequireAuth({
     // healthy session. The retry notice below handles it.
     if (sessionError) return;
     if (!user) {
-      onUnauthenticated?.();
+      if (onUnauthenticated) onUnauthenticated();
+      else if (remote && !signInError) {
+        // No local login route exists in a client app: the host signs the
+        // tab in. A refused (looping) start sets `signInError`, which stops
+        // this effect and shows the notice below.
+        void signIn({ automatic: true }).catch((err: unknown) => {
+          console.error('[require-auth] could not start sign-in', err);
+        });
+      }
     }
   }, [
     user,
@@ -60,6 +81,9 @@ export function RequireAuth({
     sessionError,
     onUnauthenticated,
     onSelectionRequired,
+    remote,
+    signIn,
+    signInError,
   ]);
 
   if (isLoading) {
@@ -86,6 +110,22 @@ export function RequireAuth({
           onClick={() => void retrySession()}
         >
           Retry
+        </button>
+      </div>
+    );
+  }
+  if (signInError && !user) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2">
+        <p className="text-muted-foreground text-sm" role="alert">
+          {signInError.message}
+        </p>
+        <button
+          type="button"
+          className="text-sm underline"
+          onClick={() => void signIn().catch(() => {})}
+        >
+          Sign in
         </button>
       </div>
     );

@@ -88,6 +88,8 @@ beforeEach(() => {
   calls = [];
   routes = {};
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    // Discovery is not under test: a mounted AuthProvider's lookup answers local.
+    if (pathOf(String(url)) === '/v1/auth/host') return json(200, { mode: 'local' });
     const call: Call = {
       url: String(url),
       method: init?.method ?? 'GET',
