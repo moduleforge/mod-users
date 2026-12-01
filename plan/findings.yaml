@@ -66,8 +66,8 @@ items:
       tags:
         - type:documentation
         - plan/phase:remediation-04
-        - priority:unspecified
-        - effort:unspecified
+        - priority:low
+        - effort:small
       text: '[agent-authored report data from readme-reachability check; severity minor, confidence high, concern documentation] api/server/CLAUDE.md (line 1) is not reachable from README.md through any chain of project-doc links. File not touched by this phase''s diff. Recommendation: link it from README.md''s documentation list or a doc README reaches, or remove it if not a durable doc.'
 closed:
     - id: sFaR
