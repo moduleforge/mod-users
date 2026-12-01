@@ -18,6 +18,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'Baseline vs binding decision: the binding decision says access_row_permitted is REVOKEd from PUBLIC, but 0100_baseline.sql revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted is an INVOKER wrapper with no REVOKE. Docs state the revoke for the two DEFINER functions and an explicit EXECUTE grant for all three. Reconcile whether the baseline should also revoke the wrapper.'
+    - title: docs/mf-standards is an uninitialized submodu
+      id: ldCf
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:security-parity-and-docs
+        - priority:unspecified
+        - effort:unspecified
+      text: docs/mf-standards is an uninitialized submodule in this worktree, so the new links to ./mf-standards/architecture/auth-host-design.md cannot be resolved by the link checker here; existing mf-standards links are broken the same way.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
