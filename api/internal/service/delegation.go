@@ -84,8 +84,9 @@ type Delegation struct {
 	Created bool
 	// PrincipalID is the delegating principal.
 	PrincipalID int64
-	// Profile is the profile the child is gated and observed as.
-	Profile ProfileView
+	// Profile is the profile the child is gated and observed as; nil when no
+	// profile is available to act as.
+	Profile *ProfileView
 	// ClientAppSlug and ClientAppName name the client app.
 	ClientAppSlug string
 	ClientAppName string
@@ -146,7 +147,8 @@ const lockSessionSQL = `SELECT id FROM mod_users.sessions WHERE id = $1 FOR UPDA
 //     reading the winner.
 //   - The app's invite-only login gate runs as at sign-in: the acting profile
 //     is in.ActingProfileUUID when the app admits it, else the landing chain's
-//     choice. A refusal (ErrAppLoginNotGranted, the step-up action,
+//     choice, else the first available profile; with none available the
+//     delegation names no profile and writes no observation. A refusal (ErrAppLoginNotGranted, the step-up action,
 //     ProfileUnavailable) leaves no child row behind.
 //   - A newly created child writes the `login` `session` observation, its
 //     metadata naming the parent session's uuid. A reused child writes none.
@@ -362,26 +364,26 @@ func (s *SessionService) findOrCreateChild(ctx context.Context, tx pgx.Tx, paren
 // gateDelegation runs the client app's login gate for the child as sign-in
 // does, observes a newly created child as its acting profile, and returns that
 // profile.
-func (s *SessionService) gateDelegation(ctx context.Context, tx pgx.Tx, child usersdb.Session, created bool, parent usersdb.Session, acting uuid.UUID) (ProfileView, error) {
+func (s *SessionService) gateDelegation(ctx context.Context, tx pgx.Tx, child usersdb.Session, created bool, parent usersdb.Session, acting uuid.UUID) (*ProfileView, error) {
 	q := s.usersQ(tx)
 	sc, err := s.loadSessionContext(ctx, tx, child)
 	if err != nil {
-		return ProfileView{}, err
+		return nil, err
 	}
 	user, err := q.GetUserByEntityID(ctx, child.PrincipalID)
 	if err != nil {
-		return ProfileView{}, fmt.Errorf("sessions: load user: %w", err)
+		return nil, fmt.Errorf("sessions: load user: %w", err)
 	}
 	credDefault, err := factorDefaultProfile(ctx, q, child.ID)
 	if err != nil {
-		return ProfileView{}, err
+		return nil, err
 	}
 	landed, views, err := s.land(ctx, tx, sc, landingInput{
 		credentialDefaultProfileID: credDefault,
 		userDefaultProfileID:       user.DefaultProfileID.Int64,
 	})
 	if err != nil {
-		return ProfileView{}, err
+		return nil, err
 	}
 	if acting != uuid.Nil {
 		if v, ok := findView(views, acting); ok && v.Available {
@@ -389,17 +391,29 @@ func (s *SessionService) gateDelegation(ctx context.Context, tx pgx.Tx, child us
 		}
 	}
 	if len(views) == 0 {
-		return ProfileView{}, ProfileUnavailable("not_held")
+		return nil, ProfileUnavailable("not_held")
 	}
 	if landed == nil && sc.inviteOnly && !anyAvailable(views) && anyGateLocked(views) {
-		return ProfileView{}, ErrAppLoginNotGranted
+		return nil, ErrAppLoginNotGranted
 	}
-	actor := views[0]
-	if landed != nil {
-		actor = *landed
-	}
-	if !created {
+	actor := delegationActor(landed, views)
+	if actor == nil || !created {
 		return actor, nil
 	}
 	return actor, s.observeLogin(ctx, tx, child, actor.id, map[string]any{"parent_session_uuid": parent.Uuid.String()})
+}
+
+// delegationActor is the profile a delegated child acts as: the landed
+// profile, else the first available view, else nil.
+func delegationActor(landed *ProfileView, views []ProfileView) *ProfileView {
+	if landed != nil {
+		return landed
+	}
+	for i := range views {
+		if views[i].Available {
+			v := views[i]
+			return &v
+		}
+	}
+	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/moduleforge/core-api/apiresp"
 	usersdb "github.com/moduleforge/mod-users/model/db"
 )
@@ -143,5 +144,21 @@ func TestDelegationErrorsTakeTheContractShape(t *testing.T) {
 		if !errors.Is(tc.err, apiresp.ErrForbidden) {
 			t.Errorf("%s does not unwrap to ErrForbidden", tc.detail)
 		}
+	}
+}
+
+func TestDelegationActor(t *testing.T) {
+	first := ProfileView{UUID: uuid.New(), Available: false}
+	second := ProfileView{UUID: uuid.New(), Available: true}
+	landed := ProfileView{UUID: uuid.New(), Available: true}
+
+	if got := delegationActor(&landed, []ProfileView{first, second}); got == nil || got.UUID != landed.UUID {
+		t.Fatalf("landed profile should win, got %+v", got)
+	}
+	if got := delegationActor(nil, []ProfileView{first, second}); got == nil || got.UUID != second.UUID {
+		t.Fatalf("fallback should be the first available view, got %+v", got)
+	}
+	if got := delegationActor(nil, []ProfileView{first}); got != nil {
+		t.Fatalf("no available view should name no profile, got %+v", got)
 	}
 }
