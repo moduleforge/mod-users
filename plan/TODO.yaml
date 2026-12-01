@@ -442,7 +442,7 @@ phases:
           slug: handoff-same-origin-credentials
           title: Send The Host GUI Handoff Exchange With Same-Origin Credentials
           path: phase-13-remediation-06/001-handoff-same-origin-credentials.md
-          done: false
+          done: true
           tier: sonnet-med
           digest: auth.handoff sends same-origin credentials on same-origin calls; cross-origin and host-routed stay omit
           findings:
