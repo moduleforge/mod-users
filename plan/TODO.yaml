@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 5
-    tasks_added: 11
+    tasks_added: 12
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -391,5 +391,19 @@ phases:
       slug: remediation-05
       title: Remediation Round 5
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 3
-      tasks: []
+      tasks:
+        - number: 1
+          slug: host-cookie-issuance-ignores-archived-apps
+          title: Count Only Unarchived Apps' Origins When Deciding Host Cookie Issuance
+          path: phase-12-remediation-05/001-host-cookie-issuance-ignores-archived-apps.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - lk0f
+          git:
+            branch: null
+            commit: []
+            merge: null
