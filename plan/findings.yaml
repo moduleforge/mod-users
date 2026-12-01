@@ -325,6 +325,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'severity: major, confidence: medium, concern: security (agent-authored review data). Sign-in handlers (api/internal/handlers/auth/login.go:52, register.go:140, emailcode.go:96, anonymous.go:73/:101, token.go:137 handoff) set the mf_host_session cookie but run no Sec-Fetch-Site/Origin or Content-Type check, and apiresp.DecodeJSON accepts any Content-Type. A cross-site page can auto-submit a text/plain form smuggling valid JSON to e.g. POST /v1/auth/anonymous; the SameSite=Strict host-only cookie in the response overwrites the victim''s host cookie (forced logout, login CSRF into attacker account at authorize, guarded only by the confirmation step). Recommendation: gate SetIssuedHostCookie on the same checks as passesHostRequestChecks (same-origin Sec-Fetch-Site or Origin == HostOrigin, application/json), or enforce application/json in server.Decode for sign-in routes; add a test posting text/plain from a cross-site Origin asserting no Set-Cookie. Depends on browsers storing a Strict cookie from a cross-site top-level POST response; confirm manually if possible. Report: .flow/reports/managed-login-auth-host/phase-03/lens-security-20261201T203000Z-f4fkso.yaml (security-001).'
+    - title: CORS probe admits archived apps' origins
+      id: 0FYF
+      date: "2026-12-01"
+      tags:
+        - type:security
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: 'severity: suggestion, confidence: medium, concern: security (agent-authored review data). model/queries/app_client_origins.sql:23-27 AppClientOriginExists does not require the owning app to be unarchived, so archived apps'' registered origins keep cross-origin access to /v1/auth/token, /v1/auth/handoff and /v1/session/* though authorize/audience policy treat the app as gone. Recommendation: join the app entity requiring archived_at IS NULL (matching LiveClient in authenticator.go audienceFactsSQL) or remove origins at archive. Report: lens-security-20261201T203000Z-f4fkso.yaml (security-003).'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
