@@ -108,6 +108,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'The users-gui API client sends every request with credentials: ''omit'' (gui/src/lib), so a browser neither stores the mf_host_session Set-Cookie the host''s sign-in responses carry (POST /v1/auth/login, /register, /email-code/verify, /anonymous, /handoff, /v1/bootstrap) nor sends the cookie to POST /v1/session/authorize and POST /v1/session/logout. On the host GUI''s own origin those calls must use credentials: ''same-origin'' and send Content-Type: application/json (logout included, since a cookie-carrying logout must pass the JSON request check), as docs/architecture/sessions-and-tokens.md "The host cookie" and "Client contract" describe. Without it the cookie-path single sign-on never engages.'
+    - title: Authorize 401 error code
+      id: plVm
+      date: "2026-12-01"
+      tags:
+        - type:conflict
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: docs/mf-standards/architecture/auth-host-design.md (Authorize errors) gives every no-host-session refusal of POST /v1/session/authorize as 401 error.code unauthenticated, including a bearer that fails verification. The host cookie gate (api/internal/handlers/session/host_session.go) answers unauthenticated for no bearer and no cookie, more than one cookie, and a dead cookie, but a presented bearer that fails goes through auth.NewRequireSessionAuth, whose writeAuthError (api/internal/auth/middleware.go) answers error.code unauthorized, users.session_revoked or users.profile_unavailable. Decide whether authorize maps those to unauthenticated or the contract admits the shared middleware codes.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
