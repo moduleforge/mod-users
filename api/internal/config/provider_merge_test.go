@@ -64,6 +64,24 @@ func TestLoadMergedProviders_EnvOnly(t *testing.T) {
 	}
 }
 
+// MergeEnvProviders produces what LoadMergedProviders produces with no DB
+// rows, without a querier.
+func TestMergeEnvProviders_MatchesEnvOnlyLoad(t *testing.T) {
+	env := ProviderRegistry{
+		"google": Provider{
+			ID: "google", ClientID: "env-gid", ClientSecret: "env-gsecret",
+			Scopes: []string{"openid", "email"}, JITMode: JITModeBYO,
+		},
+	}
+	loaded, err := LoadMergedProviders(context.Background(), env, stubProviderQuerier{})
+	if err != nil {
+		t.Fatalf("LoadMergedProviders: %v", err)
+	}
+	if got := MergeEnvProviders(env); !reflect.DeepEqual(got, loaded) {
+		t.Errorf("MergeEnvProviders = %+v, want %+v", got, loaded)
+	}
+}
+
 func TestLoadMergedProviders_DBOverridesEnv(t *testing.T) {
 	env := ProviderRegistry{
 		"google": Provider{

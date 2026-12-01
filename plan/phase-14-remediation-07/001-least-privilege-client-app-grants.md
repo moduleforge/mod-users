@@ -35,3 +35,12 @@ security_review: required
 - Finding KR4f: a finding in this plan's `plan/findings.yaml`.
 - Finding 3HSU: a finding in this plan's `plan/findings.yaml`.
 - Finding U6fN: a finding in this plan's `plan/findings.yaml`.
+
+## Status
+
+Outcome: succeeded (2026-12-01).
+
+- Requirement 1 took the skip option: a client app (remote host mode) merges the env provider registry alone through the new `config.MergeEnvProviders`, in `api/cmd/server/main.go` and in `OIDCConfigHandler.RefreshState` (via `mergedProviders`) and `ApplyDBOverridesToOAuth` (which only refreshes state on a client app). No sqlc query or `model/db` change was needed, so the documented grant set carries no `oidc_providers` grant at all.
+- Grant set (README.md, docs/architecture.md, docs/architecture/sessions-and-tokens.md, docs/consumer-upgrade-notes.md): `EXECUTE` on `owning_party_gate`, `session_liveness`, `access_row_permitted` (precautionary, `PUBLIC` keeps `EXECUTE`), `SELECT` on `oidc_config`; no access to the client-origin registry or OIDC client secrets.
+- Tests: `appRoleTables` drops `oidc_providers` and `app_client_origins` (api/internal/integration/definer_liveness_integration_test.go); `TestSecurityMatrix_RestrictedRole` asserts 42501 on `SELECT client_secret FROM mod_users.oidc_providers` and on `app_client_origins`, and composes a remote-mode stack over the role (api/internal/integration/auth_host_security_integration_test.go); unit tests in api/handlers/remote_host_test.go and api/internal/config/provider_merge_test.go.
+- Validation: `make lint` and `make test` pass; the authz, config and integration suites pass on a throwaway postgres:16 container; grep checks clean; link-chain check shows no broken link in the edited docs and no plan links; plan-provenance check clean.

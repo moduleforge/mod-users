@@ -102,7 +102,21 @@ func LoadMergedProviders(ctx context.Context, envRegistry ProviderRegistry, q OI
 	if err != nil {
 		return nil, err
 	}
+	return mergeLayers(envRegistry, dbRows), nil
+}
 
+// MergeEnvProviders merges the env-derived registry with the well-known
+// defaults alone, reading no database row. A client app of a remote
+// authorization host uses it: the app runs no OIDC sign-in, so it never reads
+// mod_users.oidc_providers and its database role needs no access to the
+// table or to the client secrets it holds.
+func MergeEnvProviders(envRegistry ProviderRegistry) map[string]*MergedProvider {
+	return mergeLayers(envRegistry, nil)
+}
+
+// mergeLayers merges dbRows onto envRegistry: one entry per id known to
+// either layer.
+func mergeLayers(envRegistry ProviderRegistry, dbRows []db.ListOIDCProvidersRow) map[string]*MergedProvider {
 	dbByID := make(map[string]DBProviderRow, len(dbRows))
 	for _, r := range dbRows {
 		dbByID[r.ID] = toDBProviderRow(r)
@@ -142,7 +156,7 @@ func LoadMergedProviders(ctx context.Context, envRegistry ProviderRegistry, q OI
 		merged := mergeFields(id, envPtr, dbPtr, defPtr)
 		out[id] = merged
 	}
-	return out, nil
+	return out
 }
 
 // mergeFields implements the precedence cascade. Pure function; callers

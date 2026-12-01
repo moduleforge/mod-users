@@ -152,7 +152,7 @@ func (h *OIDCConfigHandler) RefreshState(ctx context.Context) error {
 // for row. It touches no handler state, so a caller can use the result as a
 // local value without writing the shared cache.
 func (h *OIDCConfigHandler) computeBootState(ctx context.Context, row db.GetOIDCConfigRow) (config.BootStateResult, error) {
-	merged, err := config.LoadMergedProviders(ctx, h.deps.EnvRegistry, h.deps.Queries)
+	merged, err := h.mergedProviders(ctx)
 	if err != nil {
 		return config.BootStateResult{}, err
 	}
@@ -161,6 +161,17 @@ func (h *OIDCConfigHandler) computeBootState(ctx context.Context, row db.GetOIDC
 		config.DBConfigView{OptOut: row.OptOut},
 		h.deps.EnvNoOIDCEnv,
 	), nil
+}
+
+// mergedProviders merges the env registry with the oidc_providers override
+// rows. A client app of a remote authorization host runs no OIDC sign-in, so
+// it merges the env registry alone and reads no oidc_providers row: its
+// database role needs no access to that table or its client secrets.
+func (h *OIDCConfigHandler) mergedProviders(ctx context.Context) (map[string]*config.MergedProvider, error) {
+	if h.IsRemoteHost() {
+		return config.MergeEnvProviders(h.deps.EnvRegistry), nil
+	}
+	return config.LoadMergedProviders(ctx, h.deps.EnvRegistry, h.deps.Queries)
 }
 
 // readBootstrapped reads whether the operator party is set; true when no
@@ -225,8 +236,13 @@ func (h *OIDCConfigHandler) SetupTokenActive() bool {
 // serve. A no-op when no DB rows disagree with env.
 //
 // Call once after RefreshState at boot; Confirm and the providers
-// handler handle the runtime case inline.
+// handler handle the runtime case inline. A client app of a remote
+// authorization host has no DB override layer to apply: it only refreshes the
+// cached state.
 func (h *OIDCConfigHandler) ApplyDBOverridesToOAuth(ctx context.Context) error {
+	if h.IsRemoteHost() {
+		return h.RefreshState(ctx)
+	}
 	merged, err := config.LoadMergedProviders(ctx, h.deps.EnvRegistry, h.deps.Queries)
 	if err != nil {
 		return err

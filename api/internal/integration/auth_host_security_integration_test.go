@@ -789,6 +789,32 @@ func TestSecurityMatrix_RestrictedRole(t *testing.T) {
 		}
 	})
 
+	t.Run("the role reads no OIDC client secret and no client-origin registry", func(t *testing.T) {
+		var secret *string
+		err := role.QueryRow(ctx, `SELECT client_secret FROM mod_users.oidc_providers LIMIT 1`).Scan(&secret)
+		if code, _ := pgCode(err); code != "42501" {
+			t.Errorf("SELECT client_secret FROM mod_users.oidc_providers: err = %v, want 42501", err)
+		}
+		var n int64
+		err = role.QueryRow(ctx, `SELECT count(*) FROM mod_users.app_client_origins`).Scan(&n)
+		if code, _ := pgCode(err); code != "42501" {
+			t.Errorf("SELECT on mod_users.app_client_origins: err = %v, want 42501", err)
+		}
+	})
+
+	t.Run("a remote-mode boot succeeds under the role", func(t *testing.T) {
+		st, err := composeStack(ctx, role, clientAppConfig(t, appSlug), false, false)
+		if err != nil {
+			t.Fatalf("compose a client app over the role: %v", err)
+		}
+		if !st.onboarding.IsRemoteHost() {
+			t.Fatal("the composed stack is not a client app")
+		}
+		if err := st.onboarding.ApplyDBOverridesToOAuth(ctx); err != nil {
+			t.Errorf("ApplyDBOverridesToOAuth on the client app: %v", err)
+		}
+	})
+
 	t.Run("live child: authenticator, authorizer, party-gated authorization and list succeed", func(t *testing.T) {
 		if err := authenticate(); err != nil {
 			t.Fatalf("Authenticate as the role: %v", err)

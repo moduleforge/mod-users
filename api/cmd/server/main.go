@@ -108,11 +108,19 @@ func main() {
 	// Merge env-declared providers with the DB-persisted override layer
 	// (phase 9.11a) so a prior admin edit sticks across restarts.
 	// LoadMergedProviders is idempotent with no DB rows — boots without
-	// oidc_providers entries produce a registry identical to env.
-	merged, err := config.LoadMergedProviders(ctx, cfg.Providers, queries)
-	if err != nil {
-		slog.ErrorContext(ctx, "oidc provider merge failed", "error", err)
-		os.Exit(1)
+	// oidc_providers entries produce a registry identical to env. A client
+	// app of a remote authorization host runs no OIDC sign-in and reads no
+	// oidc_providers row (MergeEnvProviders), so its database role needs no
+	// access to the table or to the client secrets it holds.
+	var merged map[string]*config.MergedProvider
+	if cfg.Auth.RemoteHost() != nil {
+		merged = config.MergeEnvProviders(cfg.Providers)
+	} else {
+		merged, err = config.LoadMergedProviders(ctx, cfg.Providers, queries)
+		if err != nil {
+			slog.ErrorContext(ctx, "oidc provider merge failed", "error", err)
+			os.Exit(1)
+		}
 	}
 	cfg.Providers = config.MergedRegistry(merged)
 
