@@ -27,39 +27,6 @@ items:
           Mark account.profile nullable in the schema (for example nullable true
           with an allOf wrapper around the ProfileView ref, matching the file's
           style) and say it is null when no profile is available.
-    - title: AnyAppClientOriginRegistered (the predicate…
-      id: lk0f
-      date: "2026-12-01"
-      tags:
-        - type:security
-        - plan/phase:remediation-04
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: model/queries/app_client_origins.sql
-        lines: 33-38
-        severity: suggestion
-        confidence: medium
-        concerns: security
-        description:
-          AnyAppClientOriginRegistered (the predicate that decides whether an
-          authorization host issues the mf_host_session cookie and serves
-          authorize for client apps) still counts origins registered by archived
-          apps, while the CORS allow-list now uses
-          mod_users.app_client_origin_is_live and excludes them. A host whose only
-          client apps are archived therefore keeps minting host cookies and
-          host_session_cookies rows that no live client app can use, leaving a
-          credential surface in place that the archive was meant to retire.
-          resolveClient in api/internal/service/delegation.go refuses an archived
-          app, so this is not an authorization bypass, only an unnecessary
-          credential issuance.
-        recommendation:
-          Join AnyAppClientOriginRegistered to public.entities with
-          archived_at IS NULL (a SECURITY INVOKER function alongside
-          app_client_origin_is_live, for the same compile-without-public reason),
-          so cookie issuance and the CORS allow-list agree on which client
-          origins are live.
     - title: 'auth-host-design CORS wording: unarchived'
       id: 9sVr
       date: "2026-12-01"
@@ -564,4 +531,9 @@ closed:
       title: Orphan doc api/server/CLAUDE.md
       disposition: promoted
       ref: oZFM
+      date: "2026-12-01"
+    - id: lk0f
+      title: AnyAppClientOriginRegistered (the predicate…
+      disposition: fixed
+      ref: phase-12-remediation-05/001-host-cookie-issuance-ignores-archived-apps.md
       date: "2026-12-01"
