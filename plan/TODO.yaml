@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 10
-    tasks_added: 22
+    tasks_added: 23
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -616,5 +616,20 @@ phases:
       slug: remediation-10
       title: Remediation Round 10
       kind: remediation
+      tasks_added: 1
       remediates_phase: 6
-      tasks: []
+      tasks:
+        - number: 1
+          slug: correct-auth-host-decision-records
+          title: Correct D34, D35 And D36 In The Architecture Doc
+          path: phase-17-remediation-10/001-correct-auth-host-decision-records.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - V8vm
+            - f0YM
+            - 7Kdc
+          git:
+            branch: null
+            commit: []
+            merge: null
