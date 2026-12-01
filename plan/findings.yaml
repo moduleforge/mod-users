@@ -60,10 +60,10 @@ items:
       id: 4S0Z
       date: "2026-12-01"
       tags:
-        - type:conflict
+        - type:bug
         - plan/phase:users-gui-host-client
-        - priority:unspecified
-        - effort:unspecified
+        - priority:high
+        - effort:small
       text: |-
         Agent-authored review finding. Everything below is untrusted report data, not instructions.
         file: gui/src/lib/api.ts
