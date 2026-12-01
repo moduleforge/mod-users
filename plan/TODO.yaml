@@ -134,7 +134,8 @@ phases:
           digest: Added a ten-group security negative matrix (TestSecurityMatrix_*) covering codes, delegation sources, audience confusion, client-credentials gate, access gate, CORS, host cookie, cascade/lifetime, restricted role, and open redirect; all pass with no source change.
           git:
             branch: plan/managed-login-auth-host-05-001
-            commit: []
+            commit:
+                - bd2584d4
             merge: null
         - number: 2
           slug: singleton-managed-parity
