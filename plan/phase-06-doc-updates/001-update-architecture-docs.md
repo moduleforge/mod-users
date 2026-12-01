@@ -37,3 +37,7 @@ Update the architecture and spec docs to reflect the auth-host changes this plan
 ## Metadata
 
 doc_only: true
+
+## Status
+
+succeeded, 2026-12-01. docs/architecture.md: overview paragraph on host and client roles, D18 and D25 completed, D32 to D36 added. docs/mod-users-spec.md: one heading reworded. sessions-and-tokens.md, cors.md, consumer-upgrade-notes.md and README.md reviewed against the host, delegation, handoff, cookie, definer and CORS facts; no change needed. Provenance and wording greps clean for added text.
