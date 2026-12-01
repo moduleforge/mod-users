@@ -444,6 +444,7 @@ phases:
           path: phase-13-remediation-06/001-handoff-same-origin-credentials.md
           done: false
           tier: sonnet-med
+          digest: auth.handoff sends same-origin credentials on same-origin calls; cross-origin and host-routed stay omit
           findings:
             - p43r
             - cEE1
