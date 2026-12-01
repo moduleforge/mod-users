@@ -57,25 +57,6 @@ items:
           D35 says the registered client origins are admitted on a short list of host routes that take a bearer token. Two of the listed routes do not take one: POST /v1/auth/handoff authenticates with the code and PKCE verifier, and POST /v1/auth/token (refresh grant) with the refresh token in the body. api/internal/server/client_cors.go allows POST /v1/auth/token, POST /v1/auth/handoff and GET /v1/session plus every /v1/session/* route except POST /v1/session/authorize, which is the same list cors.md and README give. D35 also omits two behaviours the code and cors.md state: a registered client origin gets no CORS headers on any other route even when CORS_ORIGINS lists it, and a failed registry lookup serves the request with no CORS headers.
         recommendation:
           Reword D35 to name the routes (token, handoff, and the session routes except authorize) instead of describing them as bearer-token routes, and add one clause that other routes and a failed lookup get no CORS headers.
-    - title: 'pre-existing: "...the entities_no_system_act…'
-      id: AJNR
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - plan/phase:doc-updates
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: docs/architecture.md
-        lines: 82
-        severity: suggestion
-        confidence: high
-        concerns: documentation
-        description:
-          pre-existing: "...the entities_no_system_actor_owner guard this module used to carry" -- Genuine history phrasing.
-        recommendation:
-          Drop the clause: mod-core's owner-domain rule guarantees an entity is never owned by a system actor.
     - title: 'pre-existing: "Replaces the former administr…'
       id: 87f1
       date: "2026-12-01"
@@ -1222,4 +1203,9 @@ closed:
       title: 'pre-existing: "...the host''s setup.ApplyFunc…'
       disposition: promoted
       ref: 4Br7
+      date: "2026-12-01"
+    - id: AJNR
+      title: 'pre-existing: "...the entities_no_system_act…'
+      disposition: promoted
+      ref: AJNR
       date: "2026-12-01"
