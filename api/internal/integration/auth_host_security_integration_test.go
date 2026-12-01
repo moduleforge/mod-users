@@ -907,6 +907,9 @@ func TestSecurityMatrix_OpenRedirect(t *testing.T) {
 		{"redirect_url field in the body", single.slug, func(b map[string]any) { b["redirect_url"] = evil + "/cb"; b["redirect_uri"] = evil }},
 		{"client_id padded with an origin", single.slug + "@" + evil, func(b map[string]any) {}},
 	}
+	// An app with several origins and none named has no acceptable redirect
+	// origin: the answer is a refusal, never one of the registered origins.
+	refuse := map[string]bool{"multi-origin app, no origin named": true}
 	headers := map[string]string{
 		"Sec-Fetch-Site": "same-origin", "Origin": evil, "Referer": evil + "/page",
 		"Host": "evil.example.test", "X-Forwarded-Host": "evil.example.test", "X-Forwarded-Proto": "http",
@@ -921,6 +924,13 @@ func TestSecurityMatrix_OpenRedirect(t *testing.T) {
 			v.set(body)
 			for name, hdr := range map[string]map[string]string{"plain": sameOrigin, "hostile headers": headers} {
 				r := env.hostCall(t, "/v1/session/authorize", host.access(), body, hdr)
+				if refuse[v.name] && r.status == http.StatusOK {
+					t.Errorf("%s %s: accepted, want a refusal naming redirect_origin", v.name, name)
+					continue
+				}
+				if refuse[v.name] && !strings.Contains(string(r.raw), "redirect_origin") {
+					t.Errorf("%s %s: refusal %s does not name redirect_origin", v.name, name, r.raw)
+				}
 				if r.status != http.StatusOK {
 					r.wantNoTokens(t, v.name+" "+name)
 					if strings.Contains(string(r.raw), "evil") {
