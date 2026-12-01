@@ -119,7 +119,7 @@ phases:
             branch: plan/managed-login-auth-host-04-002
             commit:
                 - 4bdb5ff0
-            merge: null
+            merge: 5fc04817fa8583b2895c881ba90b6d9ef4afc611
     - number: 5
       slug: security-parity-and-docs
       title: Security Tests, Mode Parity And Docs
