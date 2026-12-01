@@ -90,6 +90,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: Findings 0DuF and br9j (request checks on authorize bearer path) not implemented in task 003; they belong to task 004.
+    - title: 'Unchanged: OIDC step-up start uses credential'
+      id: gLET
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Unchanged: OIDC step-up start uses credentials include for oidc_state cookie; cross-origin client SPA would not get that cookie. Needs decision or docs must state it does not work cross-origin.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
