@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 4
-    tasks_added: 8
+    tasks_added: 9
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -295,7 +295,7 @@ phases:
       title: Remediation Round 4
       kind: remediation
       security_review: required
-      tasks_added: 3
+      tasks_added: 4
       remediates_phase: 3
       tasks:
         - number: 1
@@ -332,6 +332,19 @@ phases:
           findings:
             - Bf3a
             - MibU
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 4
+          slug: session-route-authentication-docs
+          title: Correct The Session Route Authentication Wiring In Architecture And Consumer Notes
+          path: phase-11-remediation-04/004-session-route-authentication-docs.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - RcYc
+            - YTcj
           git:
             branch: null
             commit: []
