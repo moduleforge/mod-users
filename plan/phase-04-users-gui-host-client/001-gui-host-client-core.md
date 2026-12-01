@@ -46,3 +46,15 @@ architectural_impact: true
 - After config and discovery.
 - After call routing.
 - After remote sign-in, unauthenticated handling and logout.
+
+## Status
+
+Outcome: succeeded (2026-12-01).
+
+Validation: `make build.gui`, `make lint` and `cd gui && bun test` (576 pass, 0 fail) pass; the `localStorage` grep over non-test sources shows no use.
+
+Affected source (repo-relative): `gui/src/lib/config.ts`, `gui/src/lib/auth-host.ts`, `gui/src/lib/remote-sign-in.ts`, `gui/src/lib/api.ts`, `gui/src/lib/auth-context.tsx`, `gui/src/lib/handoff.ts`, `gui/src/components/require-auth.tsx`, `gui/src/index.ts`, `gui/README.md`, plus tests and `gui/src/test-support/remote-host.ts`.
+
+Calls sent to the host API in remote mode (`credentials: 'omit'`, child bearer): `POST /v1/auth/token` (refresh), `POST /v1/auth/handoff`, `GET /v1/session`, `POST /v1/session/switch`, `/fork`, `/step-up/password`, `/step-up/email-code/request`, `/step-up/email-code/verify`, `/logout`. Business, `/v1/me` and `POST /v1/session/authorize` stay on the page's own API.
+
+Decisions: routing keys off the synchronously known host (`authHostUrl` configured or discovered); `AuthProvider` and `signIn` run discovery. A remote 401 re-authorizes at most once per 30 s per tab (sessionStorage marker), then publishes `sign_in_failed`. `RequireAuth` without `onUnauthenticated` starts the remote sign-in in a client app.

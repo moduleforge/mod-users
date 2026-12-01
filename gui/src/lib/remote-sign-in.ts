@@ -48,7 +48,7 @@ export interface SignInOptions {
 
 /** The outcome of `signIn()`. */
 export type SignInResult =
-  /** This deployment is its own host: show `LoginForm`. Nothing was changed. */
+  /** This deployment is its own host: show `LoginForm`. No state is stored and no navigation happens. */
   | { mode: 'local' }
   /** The tab is navigating to the host's authorize page. */
   | { mode: 'remote'; authorizeUrl: string };
