@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 6
-    tasks_added: 13
+    tasks_added: 14
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -433,5 +433,22 @@ phases:
       slug: remediation-06
       title: Remediation Round 6
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 4
-      tasks: []
+      tasks:
+        - number: 1
+          slug: handoff-same-origin-credentials
+          title: Send The Host GUI Handoff Exchange With Same-Origin Credentials
+          path: phase-13-remediation-06/001-handoff-same-origin-credentials.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - p43r
+            - cEE1
+            - 4S0Z
+            - EIX7
+          git:
+            branch: null
+            commit: []
+            merge: null
