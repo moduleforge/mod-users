@@ -46,6 +46,21 @@ export const USERS_GUI_ROUTES = {
   accountSessions: '/account/sessions',
   /** Recommended default: first-run bootstrap (setup token, operator party, first administrator). */
   bootstrap: '/bootstrap',
+  /**
+   * Backend-fixed: the authorization host's sign-in page for client apps. A
+   * client app's `signIn()` navigates the tab here (on the host's origin, as
+   * `authorize_url` of `GET /v1/auth/host`) with `client_id`, `code_challenge`,
+   * `code_challenge_method` and `state` in the query. Only a deployment that
+   * is an authorization host mounts it.
+   */
+  authorize: '/auth/authorize',
+  /**
+   * Backend-fixed: the host builds the redirect to
+   * `<client origin>/auth/callback#code=..&state=..` from the client app's
+   * registered origin, so a client app that signs in through a host must mount
+   * its callback page exactly here.
+   */
+  authCallback: '/auth/callback',
 } as const;
 
 export type UsersGuiRoutes = typeof USERS_GUI_ROUTES;

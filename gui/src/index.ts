@@ -193,6 +193,10 @@ export { OidcSetupGate } from './components/oidc-setup-gate';
 export type { OidcSetupGateProps } from './components/oidc-setup-gate';
 export { BootstrapPage } from './components/bootstrap-page';
 export type { BootstrapPageProps } from './components/bootstrap-page';
+export { AuthorizePage } from './components/authorize-page';
+export type { AuthorizePageProps } from './components/authorize-page';
+export { AuthCallbackPage } from './components/auth-callback-page';
+export type { AuthCallbackPageProps } from './components/auth-callback-page';
 
 // ─── Account self-service panels ──────────────────────────────────────────────
 export { StepUpDialog } from './components/step-up-dialog';
@@ -209,6 +213,9 @@ export type { GuestUpgradeFormProps } from './components/guest-upgrade-form';
 // ─── Standard frontend routes ─────────────────────────────────────────────────
 export { USERS_GUI_ROUTES } from './lib/routes';
 export type { UsersGuiRoutes } from './lib/routes';
+export { usersGuiPages } from './lib/pages';
+export type { UsersGuiPage, UsersGuiPageKind } from './lib/pages';
+export type { AuthorizeQuery } from './lib/authorize-request';
 
 // ─── UI primitives ────────────────────────────────────────────────────────────
 export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from './components/ui/dialog';

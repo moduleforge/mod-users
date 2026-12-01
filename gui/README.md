@@ -4,7 +4,7 @@ Consumer integration guide for apps that embed the mod-users React client.
 
 ## What this library is
 
-`@moduleforge/users-gui` is a set of router-agnostic client components plus a typed API client for the mod-users backend. It owns **no routes** and ships **no CSS file**: your app creates each route, mounts the component, and injects navigation through props (`onNavigate`, `onSuccess`, `onComplete`, and so on). Components never read a router; the few that read the URL (`LoginForm`, `AuthPage` through `readReturnPath`, `OidcCallbackPage`) read `window.location` directly and only when told to.
+`@moduleforge/users-gui` is a set of router-agnostic client components plus a typed API client for the mod-users backend. It owns **no routes** and ships **no CSS file**: your app creates each route, mounts the component, and injects navigation through props (`onNavigate`, `onSuccess`, `onComplete`, and so on). Components never read a router; the few that read the URL (`LoginForm`, `AuthPage` through `readReturnPath`, `OidcCallbackPage`, `AuthCallbackPage`) read `window.location` directly and only when told to.
 
 Everything below is exported from the package root (`gui/src/index.ts`).
 
@@ -175,6 +175,8 @@ All components are client components (`'use client'` is not retained in `dist`; 
 | `LoginForm` | `onSuccess?(returnPath: string \| null)`; `onSelectionRequired?(selectProfilePath, returnPath)`; `initialError?`; `returnPath?`; `app?`; `idPrefix?`; `onForgotPassword?()` | Email and password plus OIDC provider buttons (listed from `GET /v1/auth/providers`; each starts the handoff-bound flow with `api.auth.oidcStart`). `app` is sent as `app` on login. `onForgotPassword` renders a "Forgot password?" button. Needs `AuthProvider`. |
 | `RegisterForm` | `onSuccess?(returnPath: string \| null)`; `onSelectionRequired?(selectProfilePath, returnPath)`; `returnPath?`; `app?`; `idPrefix?` | Registers; the `201` response is already a signed-in session. Needs `AuthProvider`. |
 | `OidcCallbackPage` | `onComplete(returnPath: string)`; `onError(message: string)`; `onSelectionRequired?(selectProfilePath, returnPath)`; `defaultReturnPath?` (default `'/'`) | Handles the OIDC return: reads `#handoff=<code>` (or `#error=<code>`) and `return` from the fragment, strips the fragment at once, and exchanges the code exactly once with `completeHandoff`. See [OIDC callback page](#oidc-callback-page). Needs `AuthProvider`. |
+| `AuthorizePage` | `query: { client_id?, code_challenge?, code_challenge_method?, state? }`; `onCancel?()` | The authorization host's sign-in page for client apps. Mount at `USERS_GUI_ROUTES.authorize` on the host only. See [Authorize and callback pages](#authorize-and-callback-pages). Mounts its own `StepUpDialog`. Needs `AuthProvider`. |
+| `AuthCallbackPage` | `onComplete(returnPath: string)`; `onError(message: string)`; `onSelectionRequired?(selectProfilePath, returnPath)`; `defaultReturnPath?` (default `'/'`) | A client app's landing page for the remote sign-in. Mount at `USERS_GUI_ROUTES.authCallback`. See [Authorize and callback pages](#authorize-and-callback-pages). Needs `AuthProvider`. |
 | `ForgotPasswordPage` | `onNavigateToLogin?()` | Requests a reset email. No `AuthProvider` needed. |
 | `ResetPasswordPage` | `token: string`; `onSuccess?()`; `onNavigateToLogin?()` | You read the token from the URL and pass it in. No `AuthProvider` needed. |
 | `EmailCodePage` | `onSuccess?(returnPath: string \| null)`; `onSelectionRequired?(selectProfilePath, returnPath)`; `app?`; `onNavigateToLogin?()` | Sign in with an emailed code through `/v1/auth/email-code/request` and `/verify`. Needs `AuthProvider`. |
@@ -184,6 +186,7 @@ All components are client components (`'use client'` is not retained in `dist`; 
 | `OidcSetupGate` | `currentPath: string`; `onNavigateToConfig?()`; `onNavigateToBootstrap?()`; `children: (state: 'ready' \| 'setup' \| 'bootstrap') => ReactNode` | Render-prop gate for apps without the admin chrome. See [First-run setup](#first-run-setup). |
 | `ClientLayout` | `children`; `currentPath: string`; `onNavigateToConfig?()`; `onNavigateToBootstrap?()`; `onNavigate?(path)`; `LinkComponent` | mod-users admin chrome (`ImpersonationBanner` above a sidebar shell, plus `AuthProvider` plus `OidcSetupGate`). `SidebarNav` takes `currentPath` and `LinkComponent`, shows the `ProfileSwitcher` and an Invitations entry for a signed-in user, and no longer filters links by admin status (the server's `403` is the authority). |
 | `USERS_GUI_ROUTES` | constant | The standard path set; see [Routes](#routes). |
+| `usersGuiPages()` | function | The standard pages as a router-agnostic `{ path, Component, kind }[]`; see [Mounting the standard pages](#mounting-the-standard-pages). |
 
 ### Other exports
 
@@ -237,6 +240,8 @@ The library exports the standard path set as `USERS_GUI_ROUTES`:
   accountIdentifiers: '/account/identifiers',
   accountSessions: '/account/sessions',
   bootstrap: '/bootstrap',
+  authorize: '/auth/authorize',
+  authCallback: '/auth/callback',
 }
 ```
 
@@ -247,6 +252,8 @@ Apps use the standard paths. A deviation needs a stated reason (for example an a
 | `/auth/login` (standard) | App | `AuthPage` or `LoginForm`; navigate onward in `onAuthenticated` / `onSuccess`. Only the default `401` and logout target; configurable. |
 | `/reset-password?token=<hex>` | Backend (the password-reset email links here) | `ResetPasswordPage token={...}`. The component never reads the URL; the page passes the token. |
 | `/auth/oidc/return` | Deployment env `AUTH_FRONTEND_RETURN_URL` | `OidcCallbackPage`. The one-time code arrives in the URL **fragment** as `#handoff=<code>` (a refusal as `#error=<code>`), exchanged once with `completeHandoff`; see [OIDC sign-in and handoff](#oidc-sign-in-and-handoff). The page strips the hash. Forward `onError(message)` to the login route as `?error=<encodeURIComponent(message)>`, which feeds `initialError`. |
+| `/auth/authorize?client_id=&code_challenge=&code_challenge_method=S256&state=` | Backend (the authorization host's `authorize_url`) | `AuthorizePage`, mounted only on a deployment that is an authorization host, on the host's own origin. A client app's `signIn()` navigates the tab here. |
+| `/auth/callback#code=<code>&state=<state>` | Backend (the host redirects to the client app's registered origin plus this path) | `AuthCallbackPage`, mounted by every client app that signs in through a host. Reads the **fragment**, never the query string. |
 | `/forgot-password` | App | `ForgotPasswordPage`. Reachable from the login form only if you pass `onForgotPassword` or render your own link. |
 | `/auth/email-code` | App | `EmailCodePage`. |
 | `/verify-email` | Backend (`403` action-required `users.email_unverified`) | `VerifyEmailPage`. |
@@ -277,6 +284,123 @@ A code-entry flow for the `/verify-email` route: the user requests a six-digit e
 - A tab that started no sign-in has no verifier, so the exchange is not attempted and the page shows "Sign-in must be completed in the same browser tab where it was started." A refused exchange shows a generic "session could not be established" message.
 
 The message is also rendered on the page itself, so an app that does not navigate away on `onError` still shows the reason.
+
+### Authorize and callback pages
+
+Two pages carry the remote sign-in described under [Remote authorization host](#remote-authorization-host): `AuthorizePage` runs on the host, `AuthCallbackPage` on the client app. Configuration is `authHostUrl` (see [Runtime configuration](#runtime-configuration)) and discovery (`GET /v1/auth/host`); a deployment with no host is its own host and keeps `LoginForm`.
+
+**`AuthorizePage`** (host side, `USERS_GUI_ROUTES.authorize`). The app passes the parsed query as `query`; the page reads no router. It checks the four values before any request (`client_id` an app slug, `code_challenge` a 43 character unpadded base64url string, `code_challenge_method` exactly `S256`, `state` 1 to 256 URL-safe characters) and renders "This sign-in link is not valid" otherwise. It then gets the host session in this order:
+
+1. This tab's own access token, sent as the bearer.
+2. A sibling host tab: `AuthProvider` forks from one on mount, and the page waits for that to settle.
+3. The host cookie: with no token, the page calls `POST /v1/session/authorize` with no bearer and `credentials: 'same-origin'`. The host GUI is served from the same origin as the host API, so the browser returns the `mf_host_session` cookie (scoped to the authorize and logout endpoints) and the host resolves the session from it. The cookie never authenticates any other call.
+4. Otherwise the call answers `401` and the page renders `LoginForm`; once signed in it authorizes again.
+
+When the host resolved the session from the cookie it answers `confirmation_required` and issues no code. The page then shows "Continue as <account> to <app>" and re-posts the same request with `confirm: true` only after the user clicks **Continue**; **Cancel** sends nothing to the client app and calls `onCancel`. A tab token or a sibling fork shows no prompt. Every authorize call counts toward the host's per-session rate limit, so the page makes at most one call per step and never retries on its own.
+
+The success answer carries `redirect_url`, which the host builds from the client app's registered origin; the page navigates the tab to it (a top-level navigation) and to nothing else: no URL from the query is ever followed, and a `redirect_url` that is not `http(s)` is refused. Errors render on the host and never navigate: `users.client_not_registered`, `users.app_login_not_granted` (the same copy as the sign-in forms), `users.delegation_not_allowed` and other refusals show readable copy. An action-required `users.step_up_required` prompts through the `StepUpDialog` the page mounts itself (do not mount a second one on the same page), and the call is retried once with the fresh token.
+
+**`AuthCallbackPage`** (client side, `USERS_GUI_ROUTES.authCallback`). The host redirects the tab to `<client origin>/auth/callback#code=<one-time code>&state=<state>`. The page:
+
+1. Reads the fragment and scrubs it at once with `history.replaceState` (no history entry is added).
+2. Compares `state` with the value this tab stored when `signIn()` started. A missing or different `state` is refused: the page clears the stored verifier and pending sign-in, shows an error, calls `onError`, and sends nothing.
+3. Redeems the code with `POST {host}/v1/auth/handoff {code, verifier}` (through `completeHandoff`, a non-credentialed CORS call to the host). The verifier is cleared whatever the outcome: a failed verifier check consumes the code on the host, so an attempt is never retried.
+4. Stores the tokens in this tab's `sessionStorage` through the existing per-tab storage, clears the verifier and `state`, and calls `onComplete(returnPath)` with the safe return path stored at sign-in start (`defaultReturnPath` when it is absent or unsafe). A `selection_required` answer goes to `onSelectionRequired`, as on `OidcCallbackPage`.
+
+A second load of the same URL has no fragment and no stored `state`: a tab that holds a session calls `onComplete(defaultReturnPath)` and nothing is redeemed or cleared; a tab with no session gets `onError`. The same fragment replayed is refused by the `state` check and leaves the session untouched.
+
+The per-tab contract is unchanged: access token, refresh token, active profile, verifier, `state` and return path live in `sessionStorage` (or memory) only, never in a cookie, `localStorage` or a URL. A client app reads tokens only through users-gui (`useAuth()`, `api`, `getStoredToken()`); it never reads or writes the storage keys itself.
+
+### Mounting the standard pages
+
+`usersGuiPages()` returns the standard pages as `Array<{ path, Component, kind }>`: every route in `USERS_GUI_ROUTES` that has a library page (the `account` home has none), including `AuthorizePage` and `AuthCallbackPage`. `kind` says what the page needs from the app:
+
+| `kind` | Meaning |
+|---|---|
+| `public` | Reachable signed out: sign-in, recovery, first-run setup, the OIDC return. |
+| `authenticated` | Mount inside `RequireAuth`. |
+| `host` | Only a deployment that is an authorization host mounts it (`AuthorizePage`). |
+| `client` | Only an app that signs in through a host mounts it (`AuthCallbackPage`). |
+
+The table is not a router config: each component takes its own props (callbacks, parsed query values), so the app maps the table onto its router once and supplies props per page. It holds no state; call it where you build the routes.
+
+React Router:
+
+```tsx
+import { Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
+import { AuthCallbackPage, AuthorizePage, USERS_GUI_ROUTES } from '@moduleforge/users-gui';
+
+function Callback() {
+  const navigate = useNavigate();
+  return (
+    <AuthCallbackPage
+      onComplete={(path) => navigate(path, { replace: true })}
+      onError={(message) =>
+        navigate(`${USERS_GUI_ROUTES.login}?error=${encodeURIComponent(message)}`, { replace: true })
+      }
+    />
+  );
+}
+
+function Authorize() {
+  const [params] = useSearchParams();
+  return <AuthorizePage query={Object.fromEntries(params)} />;
+}
+
+export const authRoutes = (
+  <Routes>
+    <Route path={USERS_GUI_ROUTES.authCallback} element={<Callback />} />
+    {/* Authorization host only. */}
+    <Route path={USERS_GUI_ROUTES.authorize} element={<Authorize />} />
+  </Routes>
+);
+```
+
+Next.js (app router), one file per page:
+
+```tsx
+// app/auth/callback/page.tsx
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { AuthCallbackPage, USERS_GUI_ROUTES } from '@moduleforge/users-gui';
+
+export default function CallbackRoute() {
+  const router = useRouter();
+  return (
+    <AuthCallbackPage
+      onComplete={(path) => router.replace(path)}
+      onError={(message) =>
+        router.replace(`${USERS_GUI_ROUTES.login}?error=${encodeURIComponent(message)}`)
+      }
+    />
+  );
+}
+```
+
+```tsx
+// app/auth/authorize/page.tsx  (authorization host only)
+'use client';
+
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { AuthorizePage } from '@moduleforge/users-gui';
+
+function Authorize() {
+  const params = useSearchParams();
+  return <AuthorizePage query={Object.fromEntries(params)} />;
+}
+
+export default function AuthorizeRoute() {
+  return (
+    <Suspense>
+      <Authorize />
+    </Suspense>
+  );
+}
+```
+
+Both pages need `AuthProvider` above them, like the other sign-in pages.
 
 ### First-run setup
 
