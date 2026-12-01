@@ -60,15 +60,6 @@ items:
           app_client_origin_is_live, for the same compile-without-public reason),
           so cookie issuance and the CORS allow-list agree on which client
           origins are live.
-    - title: Orphan doc api/server/CLAUDE.md
-      id: oZFM
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - plan/phase:remediation-04
-        - priority:low
-        - effort:small
-      text: '[agent-authored report data from readme-reachability check; severity minor, confidence high, concern documentation] api/server/CLAUDE.md (line 1) is not reachable from README.md through any chain of project-doc links. File not touched by this phase''s diff. Recommendation: link it from README.md''s documentation list or a doc README reaches, or remove it if not a durable doc.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
@@ -541,4 +532,9 @@ closed:
         mod_users.owning_party_gate, mod_users.session_liveness and mod_users.access_row_permitted (all
         REVOKEd from PUBLIC), in the consumer notes and the auth-host docs; phase-07/001-verify-pin-readiness
         requirement 5 checks exactly that statement. The task amendment the finding asks for is in place.
+      date: "2026-12-01"
+    - id: oZFM
+      title: Orphan doc api/server/CLAUDE.md
+      disposition: promoted
+      ref: oZFM
       date: "2026-12-01"
