@@ -459,13 +459,15 @@ phases:
           slug: step-up-return-preserves-query
           title: Preserve The Page Query In The OIDC Step-Up Return Path
           path: phase-13-remediation-06/002-step-up-return-preserves-query.md
-          done: false
+          done: true
           tier: sonnet-med
+          digest: One-line fix in StepUpDialog to include window.location.search in the OIDC step-up return path, plus three tests; callback page unchanged
           findings:
             - yIRg
             - 3Eog
             - LQIN
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-13-002
+            commit:
+                - 8e5d5c08
             merge: null
