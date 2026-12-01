@@ -60,6 +60,14 @@ items:
           app_client_origin_is_live, for the same compile-without-public reason),
           so cookie issuance and the CORS allow-list agree on which client
           origins are live.
+    - title: 'auth-host-design CORS wording: unarchived'
+      id: 9sVr
+      date: "2026-12-01"
+      tags:
+        - type:documentation
+        - priority:unspecified
+        - effort:unspecified
+      text: docs-mf-standards architecture/auth-host-design.md says the dynamic CORS allow-list is exactly the registered client origins; it should say origins registered by an unarchived app (matching the CORS lookup and host-cookie issuance in mod-users). A future docs-mf-standards change plus pin bump; not a mod-users remediation task.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
