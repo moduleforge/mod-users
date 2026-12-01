@@ -406,7 +406,7 @@ phases:
           findings:
             - lk0f
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-12-001
             commit: []
             merge: null
         - number: 2
