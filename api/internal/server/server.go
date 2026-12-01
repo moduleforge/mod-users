@@ -108,8 +108,12 @@ func corsOptions(cfg *config.Config) (cors.Options, bool) {
 		// credentials: 'include' for the oidc_state cookie and are cross-origin
 		// only when a deployment serves its GUI and API from different
 		// origins. The host session cookie needs no CORS at all (the host GUI
-		// is same-origin with the host API), and the dynamic client-origin
-		// policy (clientOriginCORSOptions) never allows credentials.
+		// is same-origin with the host API). This line is the static policy
+		// only: with the client-origin lookup installed a registered client
+		// origin never reaches it, and the dynamic
+		// client-origin policy (clientOriginCORSOptions) always sets
+		// AllowCredentials: false, so no Access-Control-Allow-Credentials is
+		// ever sent to a registered client origin.
 		AllowCredentials: !wildcard,
 		MaxAge:           300,
 	}, true

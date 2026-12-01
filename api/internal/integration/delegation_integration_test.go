@@ -309,7 +309,7 @@ func TestDelegation_LoginGateAtDelegationAndRedemption(t *testing.T) {
 	env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code)).
 		wantError(t, http.StatusForbidden, "users.app_login_not_granted", "")
 	// And on the child's next request (the per-request gate).
-	env.do(t, http.MethodGet, "/v1/probe", tk.access(), nil).
+	env.do(t, http.MethodGet, "/v1/session", tk.access(), nil).
 		wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "app_login_not_granted")
 }
 
@@ -414,8 +414,8 @@ func TestDelegation_HostLogoutCascadesAndChildLogoutDoesNot(t *testing.T) {
 	if status, _ := env.probe(t, "/v1/probe", host.access()); status != http.StatusOK {
 		t.Fatalf("parent after a child logout = %d, want live", status)
 	}
-	if status, _ := env.probe(t, "/v1/probe", childB.access()); status != http.StatusOK {
-		t.Fatalf("sibling after a child logout = %d, want live", status)
+	if r := env.do(t, http.MethodGet, "/v1/session", childB.access(), nil); r.status != http.StatusOK {
+		t.Fatalf("sibling after a child logout = %d, want live", r.status)
 	}
 	// Re-opening the app delegates a fresh child.
 	childA2 := env.delegate(t, host.access(), ca)
@@ -429,7 +429,7 @@ func TestDelegation_HostLogoutCascadesAndChildLogoutDoesNot(t *testing.T) {
 		if got := env.revokeReason(t, ch.Session.UUID); got != "parent_revoked" {
 			t.Errorf("child revoke_reason = %q, want parent_revoked", got)
 		}
-		env.do(t, http.MethodGet, "/v1/probe", ch.access(), nil).wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
+		env.do(t, http.MethodGet, "/v1/session", ch.access(), nil).wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
 		env.do(t, http.MethodPost, "/v1/auth/token", "", refreshReq(ch)).wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
 	}
 	if got := env.revokeReason(t, childA.Session.UUID); got != "logout" {
@@ -481,7 +481,7 @@ func TestDelegation_CredentialRevocationAndPrincipalDisableEndTheChildren(t *tes
 		child := env.delegate(t, host.access(), c)
 		pw := env.credentialUUID(t, host.access(), "password")
 		env.do(t, http.MethodDelete, "/v1/me/credentials/"+pw, host.access(), nil).wantStatus(t, http.StatusNoContent)
-		env.do(t, http.MethodGet, "/v1/probe", child.access(), nil).wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
+		env.do(t, http.MethodGet, "/v1/session", child.access(), nil).wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
 		if got := env.revokeReason(t, child.Session.UUID); got == "" {
 			t.Error("the child is unrevoked after its factor credential was revoked")
 		}
@@ -496,7 +496,7 @@ func TestDelegation_CredentialRevocationAndPrincipalDisableEndTheChildren(t *tes
 		vUUID := env.entityUUID(t, env.principalID(t, victim.Email))
 		env.do(t, http.MethodPost, "/v1/principals/"+vUUID+"/disable", opTok.access(), map[string]string{"reason": "test"}).
 			wantStatus(t, http.StatusOK)
-		if r := env.do(t, http.MethodGet, "/v1/probe", child.access(), nil); r.status != http.StatusUnauthorized {
+		if r := env.do(t, http.MethodGet, "/v1/session", child.access(), nil); r.status != http.StatusUnauthorized {
 			t.Fatalf("child of a disabled principal: %d", r.status)
 		}
 		if got := env.revokeReason(t, child.Session.UUID); got == "" {
