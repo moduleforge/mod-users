@@ -213,8 +213,9 @@ type AuthorizeConfirmation struct {
 type ConfirmationAccount struct {
 	// Email is the principal's primary email, null when it has none.
 	Email *string `json:"email"`
-	// Profile is the profile the delegated session would act as.
-	Profile ProfileView `json:"profile"`
+	// Profile is the profile the delegated session would act as, null when no
+	// profile is available to act as.
+	Profile *ProfileView `json:"profile"`
 }
 
 // ConfirmationApp names the client app of a cookie-path authorize.

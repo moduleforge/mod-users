@@ -20,3 +20,7 @@ This task addresses finding `gBar` recorded in this plan's plan/findings.yaml. T
 ## References
 
 - Finding `gBar`: a finding in this plan's plan/findings.yaml.
+
+## Status
+
+Outcome: succeeded (2026-12-01). gateDelegation returns `*ProfileView`: the landed or acting profile, else the first available view, else nil (no login observation written). `ConfirmationAccount.Profile` and `Delegation.Profile` are pointers (JSON null when none). Refusals (ErrAppLoginNotGranted, not_held) unchanged. Unit test `TestDelegationActor` covers the fallback; make test, make lint, and the integration suite (ephemeral postgres:16) pass. Files: api/internal/service/delegation.go, api/internal/service/host_cookie.go, api/internal/service/delegation_test.go.
