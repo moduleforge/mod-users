@@ -71,7 +71,7 @@ phases:
           slug: audience-gates-and-dynamic-cors
           title: Audience Gates, Client-Credentials Gate And Dynamic CORS
           path: phase-03-auth-host-server/003-audience-gates-and-dynamic-cors.md
-          done: false
+          done: true
           tier: opus-med
           digest: 'Client-app audiences accepted only on /v1/session via requireSessionAuth; refused elsewhere. Client-credentials tokens gated at mint and on each request. Registered client origins get credential-free CORS on token, handoff and session routes only. Lookup wired via cfg-carried value and module manifest hook. x3It: static AllowCredentials kept, documented. Tests cover audience matrix, session routes, credential gates, CORS.'
           git:
