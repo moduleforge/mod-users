@@ -143,6 +143,7 @@ phases:
           path: phase-05-security-parity-and-docs/002-singleton-managed-parity.md
           done: false
           tier: sonnet-high
+          digest: Managed topology, singleton parity, route surface and no-signing-key behavior tested end to end with real servers and a restricted role; static guards and GUI parity tests added; composeStack is the one composition behind every instance.
           git:
             branch: null
             commit: []
