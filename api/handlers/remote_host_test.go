@@ -50,7 +50,7 @@ func TestFacadeRegistrarsByHostMode(t *testing.T) {
 	}
 	sessionRoutes := func(h *pubconfig.RemoteHost) []string {
 		r := chi.NewRouter()
-		handlers.RegisterSessionRoutes(r, handlers.NewSessionHandler(nil, h), stubStarter{})
+		handlers.RegisterSessionRoutes(r, handlers.NewSessionHandler(nil, h, nil), stubStarter{})
 		return routesOf(t, r)
 	}
 	impersonationRoutes := func(h *pubconfig.RemoteHost) []string {

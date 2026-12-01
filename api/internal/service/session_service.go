@@ -78,6 +78,17 @@ type SessionConfig struct {
 	// /v1/session/authorize calls one host session may make per minute. Zero
 	// or less selects config.DefaultAuthorizeRateLimit.
 	AuthorizeRateLimit int
+	// IssueHostCookies is true on an authorization host (AUTH_HOST_URL
+	// unset): a new host session there gets the host cookie when the host
+	// serves authorize for client apps. A client app never issues one.
+	IssueHostCookies bool
+	// CookieBasePath is USERS_COOKIE_PATH, the public base path of the host
+	// cookie's two paths.
+	CookieBasePath string
+	// HostOrigin is the host's own origin (the origin of GUI_BASE_URL), the
+	// Origin the host cookie's request checks accept when Sec-Fetch-Site is
+	// absent.
+	HostOrigin string
 }
 
 // SessionConfigFrom builds a SessionConfig from the loaded configuration.
@@ -92,6 +103,9 @@ func SessionConfigFrom(cfg *config.Config) SessionConfig {
 		ImpersonationTTL:     cfg.Auth.ImpersonationTTL,
 		ImpersonationMax:     cfg.Auth.ImpersonationMax,
 		AuthorizeRateLimit:   cfg.Auth.AuthorizeRateLimit,
+		IssueHostCookies:     cfg.Auth.RemoteHost() == nil,
+		CookieBasePath:       cfg.Auth.CookiePath,
+		HostOrigin:           originOf(cfg.Server.GUIBaseURL),
 	}
 }
 
@@ -120,6 +134,10 @@ type TokenResponse struct {
 	Profile           *ProfileView  `json:"profile"`
 	SelectionRequired bool          `json:"selection_required"`
 	Profiles          []ProfileView `json:"profiles"`
+
+	// hostCookie is the host cookie a sign-in issued for its new host
+	// session (HostCookie); never serialized.
+	hostCookie *HostCookie
 }
 
 // SessionService owns interactive sessions: creation with factors, the
@@ -250,7 +268,9 @@ type SessionRef struct {
 // now) with its factors, sets acr from mod_users.session_acr and amr from
 // the factor kinds, runs the landing chain, writes the `login` observation
 // as the section 10.1 acting profile, mints the tab's refresh lineage and
-// returns the token response. It does not commit.
+// returns the token response. A host session on a host serving authorize for
+// client apps also gets the host cookie (TokenResponse.HostCookie). It does
+// not commit.
 //
 // Errors: ProfileUnavailable("principal_disabled") for a disabled principal
 // and ProfileUnavailable("not_held") for a principal with no non-ended
@@ -299,7 +319,14 @@ func (s *SessionService) StartSessionInTx(ctx context.Context, tx pgx.Tx, in Sta
 	if err != nil {
 		return TokenResponse{}, err
 	}
-	return s.tokenResponse(sc, landed, views, &refresh.token)
+	resp, err := s.tokenResponse(sc, landed, views, &refresh.token)
+	if err != nil {
+		return TokenResponse{}, err
+	}
+	if resp.hostCookie, err = s.issueHostCookieInTx(ctx, q, sc); err != nil {
+		return TokenResponse{}, err
+	}
+	return resp, nil
 }
 
 // CreateSessionInTx creates a session with its factors and writes its

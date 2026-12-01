@@ -16,7 +16,7 @@ import (
 func TestRegisterSessionRoutes(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, nil), nil)
+	RegisterSessionRoutes(r, NewSessionHandler(nil, nil, nil), nil)
 	var got []string
 	if err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		got = append(got, method+" "+route)
@@ -39,7 +39,7 @@ func TestRegisterSessionRoutes(t *testing.T) {
 func TestRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCallers(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, nil), nil) // nil service: never reached
+	RegisterSessionRoutes(r, NewSessionHandler(nil, nil, nil), nil) // nil service: never reached
 	routes := []struct{ method, path string }{
 		{http.MethodGet, "/"}, {http.MethodPost, "/switch"}, {http.MethodPost, "/fork"},
 		{http.MethodPost, "/step-up/password"}, {http.MethodPost, "/step-up/email-code/request"},
@@ -59,6 +59,8 @@ func TestRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCallers(t *testing.
 			t.Run(rt.method+" "+rt.path+" "+tc.name, func(t *testing.T) {
 				t.Parallel()
 				req := httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Sec-Fetch-Site", "same-origin")
 				if tc.id != nil {
 					req = req.WithContext(localauth.WithIdentity(req.Context(), tc.id))
 				}
@@ -77,7 +79,7 @@ func TestRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCallers(t *testing.
 func TestRequestShapeErrorsAre400BeforeTheService(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterSessionRoutes(r, NewSessionHandler(nil, nil), nil)
+	RegisterSessionRoutes(r, NewSessionHandler(nil, nil, nil), nil)
 	id := &localauth.Identity{
 		PrincipalKind: localauth.PrincipalKindUser, SessionID: 9, SessionUUID: uuid.New(), ProfileUUID: uuid.New(),
 	}

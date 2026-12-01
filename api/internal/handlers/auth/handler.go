@@ -2,7 +2,9 @@
 // registration, password, email-code and guest sign-in, password reset, the
 // token endpoint (refresh and client credentials), the OIDC handoff exchange
 // and the provider list. Every sign-in answers with the token response of
-// service.TokenResponse; no handler reads or sets an authentication cookie.
+// service.TokenResponse. A sign-in that creates a new host session on a host
+// serving authorize for client apps also sets the host cookie
+// (TokenResponse.HostCookie); no handler here reads it.
 package auth
 
 import (

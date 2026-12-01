@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/moduleforge/core-api/apiresp"
+	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -139,6 +140,7 @@ func (h *BootstrapHandler) Bootstrap(w http.ResponseWriter, r *http.Request) {
 	if err := h.setup.AfterBootstrap(r.Context()); err != nil {
 		slog.WarnContext(r.Context(), "bootstrap: refresh setup-token state", "error", err)
 	}
+	localauth.SetIssuedHostCookie(w, r, res.Token.HostCookie())
 	apiresp.WriteJSON(w, http.StatusCreated, res.Token)
 }
 

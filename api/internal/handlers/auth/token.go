@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/moduleforge/core-api/apiresp"
+	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -133,5 +134,6 @@ func (h *Handler) Handoff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	localauth.SetIssuedHostCookie(w, r, resp.HostCookie())
 	apiresp.WriteJSON(w, http.StatusOK, resp)
 }

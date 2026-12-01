@@ -447,7 +447,7 @@ func main() {
 		userSvc, credSvc, challengeSvc, sessionSvc, observerGroup, cfg,
 	)
 	meHandler := me.NewMeHandler(userSvc, profileSvc, remoteHost)
-	sessionHandler := session.NewSessionHandler(sessionSvc, remoteHost)
+	sessionHandler := session.NewSessionHandler(sessionSvc, remoteHost, authenticator)
 	impersonationHandler := handlers.NewImpersonationHandler(impersonationSvc, remoteHost)
 	principalsHandler := principals.NewPrincipalsHandler(userSvc)
 	partiesHandler := parties.NewPartiesHandler(profileSvc, partyPolicySvc)
@@ -484,7 +484,6 @@ func main() {
 	// cheap (a CurrentState() read is a single atomic pointer load).
 	requireConfirmed := auth.RequireOIDCConfirmed(onboarding.CurrentState, remoteHost)
 	requireAuth := auth.NewRequireAuth(authenticator)
-	requireSessionAuth := auth.NewRequireSessionAuth(authenticator)
 
 	// Public auth routes: no authentication middleware.
 	r.Route("/v1/auth", func(r chi.Router) {
@@ -492,11 +491,12 @@ func main() {
 		authhandlers.RegisterRoutes(r, authHandler, oidcHandler)
 	})
 
-	// Session routes: bearer-authenticated, including the OIDC step-up start;
-	// a registered client app's audience is accepted here and nowhere else.
+	// Session routes: RegisterSessionRoutes authenticates them itself (a
+	// bearer token, which may carry a registered client app's audience here
+	// and nowhere else; on authorize and logout, the host cookie when no
+	// bearer is presented), including the OIDC step-up start.
 	r.Route("/v1/session", func(r chi.Router) {
 		r.Use(requireConfirmed)
-		r.Use(requireSessionAuth)
 		session.RegisterSessionRoutes(r, sessionHandler, oidcHandler)
 	})
 

@@ -335,10 +335,11 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 // available profile) with the app's invite-only gate. The `login` observation
 // was written when the session was created (CreateSessionInTx, DelegateInTx).
 //
-// The code of an OIDC sign-in carries a host session; the code of an authorize
-// call carries a delegated child session, so the token it yields has the
-// child's app slug as aud and the child's uuid as sid, and the child's parent
-// must still be live.
+// The code of an OIDC sign-in carries a host session, which gets its host
+// cookie here (TokenResponse.HostCookie) when it has none and the host serves
+// authorize for client apps; the code of an authorize call carries a delegated
+// child session, so the token it yields has the child's app slug as aud and
+// the child's uuid as sid, and the child's parent must still be live.
 //
 // The code is bound to the browser that started the flow: the challenge stored
 // with it is the SHA-256 of a verifier only that browser holds, and the exchange
@@ -410,6 +411,10 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 			return err
 		}
 		resp, err = s.tokenResponse(sc, landed, views, &refresh.token)
+		if err != nil {
+			return err
+		}
+		resp.hostCookie, err = s.issueHostCookieOnceInTx(ctx, q, sc)
 		return err
 	})
 	if err != nil {
@@ -734,11 +739,18 @@ func (s *SessionService) Fork(ctx context.Context, sessionID int64, profileUUID 
 // impersonation and delegated children with parent_revoked, writing a `revoke`
 // `session` observation for each. A delegated child's logout (an in-app
 // logout) ends that child only: its parent and its sibling children stay live.
-// A host session's logout ends every app session delegated from it. ctx
-// carries the caller's AuthContext.
+// A host session's logout ends every app session delegated from it and
+// removes its host cookie reference. ctx carries the caller's AuthContext.
 func (s *SessionService) Logout(ctx context.Context, sessionID int64) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		return s.revokeSessionInTx(ctx, tx, s.usersQ(tx), sessionID, SessionRevokeLogout)
+		q := s.usersQ(tx)
+		if err := s.revokeSessionInTx(ctx, tx, q, sessionID, SessionRevokeLogout); err != nil {
+			return err
+		}
+		if _, err := q.DeleteHostSessionCookie(ctx, sessionID); err != nil {
+			return fmt.Errorf("sessions: remove host cookie: %w", err)
+		}
+		return nil
 	})
 }
 

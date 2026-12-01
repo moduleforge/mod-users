@@ -9,6 +9,21 @@ import (
 	"context"
 )
 
+const anyAppClientOriginRegistered = `-- name: AnyAppClientOriginRegistered :one
+SELECT EXISTS (
+    SELECT 1 FROM mod_users.app_client_origins
+) AS registered
+`
+
+// Whether any client app registered an origin: an authorization host that
+// serves authorize for client apps.
+func (q *Queries) AnyAppClientOriginRegistered(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, anyAppClientOriginRegistered)
+	var registered bool
+	err := row.Scan(&registered)
+	return registered, err
+}
+
 const appClientOriginExists = `-- name: AppClientOriginExists :one
 SELECT EXISTS (
     SELECT 1 FROM mod_users.app_client_origins WHERE origin = $1
