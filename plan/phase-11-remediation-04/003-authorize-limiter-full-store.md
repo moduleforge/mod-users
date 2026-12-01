@@ -22,3 +22,7 @@ This task addresses findings `Bf3a` and `MibU` recorded in this plan's plan/find
 
 - Finding `Bf3a`: a finding in this plan's plan/findings.yaml.
 - Finding `MibU`: a finding in this plan's plan/findings.yaml.
+
+## Status
+
+Outcome: succeeded (2026-12-01). sessionLimiter keeps entries in a list ordered by window start; a full store evicts the front entry in constant time and admits the new session. Tests added in api/internal/service/delegation_test.go; implementation in api/internal/service/authorize_limit.go. make test and make lint pass. mfgen generate was not run (mfgen is not installed in this environment); the change touches only unexported service internals, so the generated cmd/server surface is unaffected.

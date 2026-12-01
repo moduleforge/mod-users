@@ -32,25 +32,52 @@ func TestSessionLimiter(t *testing.T) {
 		}
 	})
 
-	t.Run("the store is bounded and fails closed while every window is open", func(t *testing.T) {
+	t.Run("a full store of open windows still admits a new session", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
-		l := newSessionLimiter(5, time.Minute, 2)
+		l := newSessionLimiter(2, time.Minute, 2)
 		l.now = func() time.Time { return now }
 		l.allow(1)
+		now = now.Add(time.Second)
 		l.allow(2)
-		if l.allow(3) {
-			t.Fatal("a third session must be refused while the store is full")
-		}
-		if len(l.entries) != 2 {
-			t.Fatalf("store grew to %d entries, want 2", len(l.entries))
-		}
-		now = now.Add(time.Minute)
+		l.allow(2)
+		now = now.Add(time.Second)
 		if !l.allow(3) {
-			t.Fatal("expired windows must be swept to admit a new session")
+			t.Fatal("a new session must be admitted while the store is full")
 		}
-		if len(l.entries) != 1 {
-			t.Fatalf("store holds %d entries after the sweep, want 1", len(l.entries))
+		if len(l.entries) != 2 || l.order.Len() != 2 {
+			t.Fatalf("store holds %d entries, want 2", len(l.entries))
+		}
+		if _, ok := l.entries[1]; ok {
+			t.Fatal("the entry with the earliest window start must be evicted")
+		}
+		if l.allow(2) {
+			t.Fatal("a tracked session over the limit must still be refused")
+		}
+		if !l.allow(1) || !l.allow(1) || l.allow(1) {
+			t.Fatal("an evicted session restarts with a fresh counter and is then limited")
+		}
+	})
+
+	t.Run("eviction is constant work per new session", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(1000, 0)
+		l := newSessionLimiter(5, time.Minute, 3)
+		l.now = func() time.Time { return now }
+		for k := int64(1); k <= 3; k++ {
+			l.allow(k)
+		}
+		for i := 0; i < 50; i++ {
+			l.allow(2) // repeated calls for a tracked session never evict
+		}
+		if l.evicted != 0 {
+			t.Fatalf("tracked-session calls evicted %d entries", l.evicted)
+		}
+		for k := int64(4); k < 14; k++ {
+			l.allow(k)
+		}
+		if l.evicted != 10 || len(l.entries) != 3 {
+			t.Fatalf("evicted %d, store %d; want one eviction per new session and 3 entries", l.evicted, len(l.entries))
 		}
 	})
 
