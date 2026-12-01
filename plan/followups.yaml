@@ -3112,3 +3112,13 @@ items:
         docs/mf-standards/architecture/auth-host-design.md (Authorize errors) gives every no-host-session refusal of POST /v1/session/authorize as 401 error.code unauthenticated, including a bearer that fails verification. The host cookie gate (api/internal/handlers/session/host_session.go) answers unauthenticated for no bearer and no cookie, more than one cookie, and a dead cookie, but a presented bearer that fails goes through auth.NewRequireSessionAuth, whose writeAuthError (api/internal/auth/middleware.go) answers error.code unauthorized, users.session_revoked or users.profile_unavailable.
 
         Open question (quoted evaluation data): When a bearer presented to authorize fails verification, should the host answer 401 unauthenticated (as the contract states) or may it answer the shared middleware codes? Options: (1) Map every bearer failure on authorize to 401 unauthenticated: small change in the hostSessionGate bearer branch plus tests; revoked/profile-unavailable detail is lost on this route only. (2) Amend the contract to admit the shared codes: no mod-users code change, needs an upstream docs-mf-standards change and submodule bump, and the phase-4 AuthorizePage must treat all those codes as no host session. Recommended option: (1).
+    - title: Orphan doc api/server/CLAUDE.md
+      id: oZFM
+      date: "2026-12-01"
+      tags:
+        - type:documentation
+        - priority:low
+        - effort:small
+        - plan/phase:remediation-04
+        - plan/slug:managed-login-auth-host
+      text: '[agent-authored report data from readme-reachability check; severity minor, confidence high, concern documentation] api/server/CLAUDE.md (line 1) is not reachable from README.md through any chain of project-doc links. File not touched by this phase''s diff. Recommendation: link it from README.md''s documentation list or a doc README reaches, or remove it if not a durable doc.'
