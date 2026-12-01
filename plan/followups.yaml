@@ -2993,3 +2993,13 @@ items:
         - plan/phase:remediation-01
         - plan/slug:managed-login-auth-host
       text: 'Agent-authored report data (readme-reachability check, concern documentation, severity minor, confidence high): api/server/CLAUDE.md (lines 1-2) is not reachable from README.md; no non-plan doc links to it and it has no outgoing links. Recommendation: link it from the README-reachable doc governing api/server, or remove it if superseded by the root AGENTS.md.'
+    - title: 'DECISION NEEDED (user): one verifier attempt'
+      id: Lu6k
+      date: "2026-11-30"
+      tags:
+        - type:documentation
+        - priority:medium
+        - effort:small
+        - plan/phase:auth-host-server
+        - plan/slug:managed-login-auth-host
+      text: 'DECISION NEEDED (user): one verifier attempt at POST /v1/auth/handoff. Contract auth-host-design.md says a failed PKCE check consumes the code; task doc Requirement 5 and phase 5 matrix say a wrong verifier does not spend the code. Agent implemented the contract rule. Confirm or reverse, and reconcile phase 5 wording.'
