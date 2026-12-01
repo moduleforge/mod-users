@@ -90,7 +90,7 @@ phases:
             branch: plan/managed-login-auth-host-03-004
             commit:
                 - bf24bb01
-            merge: null
+            merge: db994815f4a1d4da52510191d5ad1be5c5e10a36
     - number: 4
       slug: users-gui-host-client
       title: Users GUI Host Client
