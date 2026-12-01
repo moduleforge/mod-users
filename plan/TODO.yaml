@@ -468,5 +468,6 @@ phases:
             - LQIN
           git:
             branch: plan/managed-login-auth-host-13-002
-            commit: []
+            commit:
+                - 8e5d5c08
             merge: null
