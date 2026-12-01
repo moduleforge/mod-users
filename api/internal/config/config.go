@@ -181,7 +181,7 @@ type AuthConfig struct {
 	// API is reachable when a proxy strips the mount prefix. When set, the
 	// oidc_state cookie Path is CookiePath + "/v1/auth/oidc/", and the host
 	// cookie's two paths are CookiePath + "/v1/session/authorize" and
-	// CookiePath + "/v1/session/logout", instead of being derived from the
+	// CookiePath + "/v1/session/logout", rather than being derived from the
 	// request URL. Empty (the default) keeps the request-derived behaviour.
 	// Env var USERS_COOKIE_PATH; validated by ValidateCookieBasePath at load
 	// time. Only authorize and logout read the host cookie; every other route

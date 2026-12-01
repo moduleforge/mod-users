@@ -68,7 +68,8 @@ func (h *SessionHandler) requireBearer(next http.Handler) http.Handler {
 //  3. Otherwise a request carrying exactly one host cookie authenticates with
 //     the live host session it resolves. More than one host cookie, or one
 //     that resolves no live host session, is 401 unauthenticated.
-//  4. A request with neither is refused as a missing bearer (401).
+//  4. A request with neither is 401: unauthenticated on authorize, the
+//     missing-bearer refusal on logout.
 //
 // A logout presenting a bearer and more than one host cookie is 401 too: it
 // reads the cookie to decide whether to clear it.
@@ -88,6 +89,11 @@ func (h *SessionHandler) hostSessionGate(kind gateKind) func(http.Handler) http.
 			}
 			_, installed := localauth.IdentityFromContext(r.Context())
 			hasBearer := installed || len(r.Header.Values("Authorization")) > 0
+			if kind == gateAuthorize && !hasBearer && len(cookies) == 0 {
+				// No host session at all: the host GUI shows its sign-in.
+				apiresp.WriteError(w, r, apiresp.ErrUnauthenticated)
+				return
+			}
 			if hasBearer || len(cookies) == 0 {
 				if kind == gateLogout && len(cookies) > 1 {
 					apiresp.WriteError(w, r, apiresp.ErrUnauthenticated)

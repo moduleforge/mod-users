@@ -121,7 +121,7 @@ func TestHostSessionGate(t *testing.T) {
 		// cookie that resolves no live session is 401.
 		"authorize with two cookies":     {gateReq{path: "/authorize", site: "same-origin", ct: json, cookies: []string{malformedCookie, malformedCookie}}, http.StatusUnauthorized, "unauthenticated"},
 		"authorize with a dead cookie":   {gateReq{path: "/authorize", site: "same-origin", ct: json, cookies: []string{malformedCookie}}, http.StatusUnauthorized, "unauthenticated"},
-		"authorize with neither":         {gateReq{path: "/authorize", site: "same-origin", ct: json}, http.StatusInternalServerError, ""},
+		"authorize with neither":         {gateReq{path: "/authorize", site: "same-origin", ct: json}, http.StatusUnauthorized, "unauthenticated"},
 		"authorize bearer beats cookies": {gateReq{path: "/authorize", site: "same-origin", ct: json, bearer: true, cookies: []string{malformedCookie, malformedCookie}}, http.StatusInternalServerError, ""},
 		// Logout: the checks apply only to a request carrying the cookie.
 		"logout cross-site with a cookie":         {gateReq{path: "/logout", site: "cross-site", ct: json, bearer: true, cookies: []string{malformedCookie}}, http.StatusForbidden, "forbidden"},

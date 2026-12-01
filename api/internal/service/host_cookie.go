@@ -25,7 +25,7 @@ const hostCookieBytes = 32
 const hostCookieValueLen = 43
 
 // HostCookie is the host cookie value issued to a new host session: the
-// opaque value, the host session's expires_at (the cookie lives no longer)
+// opaque value, the host session's expires_at (the cookie never outlives it)
 // and USERS_COOKIE_PATH. The raw value exists only here and in the browser;
 // the database keeps its SHA-256 digest.
 type HostCookie = localauth.IssuedHostCookie

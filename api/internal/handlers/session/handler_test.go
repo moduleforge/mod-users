@@ -66,8 +66,14 @@ func TestRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCallers(t *testing.
 				}
 				rec := httptest.NewRecorder()
 				r.ServeHTTP(rec, req)
-				if rec.Code != tc.want {
-					t.Fatalf("status = %d, want %d: %s", rec.Code, tc.want, rec.Body)
+				want := tc.want
+				if tc.id == nil && rt.path == "/authorize" {
+					// Authorize authenticates itself: no bearer and no host
+					// cookie is no host session.
+					want = http.StatusUnauthorized
+				}
+				if rec.Code != want {
+					t.Fatalf("status = %d, want %d: %s", rec.Code, want, rec.Body)
 				}
 			})
 		}

@@ -407,6 +407,8 @@ func TestHostCookie_BearerTakesPrecedence(t *testing.T) {
 	env.hostCall(t, "/v1/session/authorize", "not-a-token", confirmReq(c.slug, "s"), sameOrigin, cookieA).wantStatus(t, http.StatusUnauthorized)
 	env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), map[string]string{"Sec-Fetch-Site": "same-origin", "Authorization": "Basic eDp5"}, cookieA).
 		wantStatus(t, http.StatusUnauthorized)
+	// Neither a bearer nor a cookie: no host session.
+	env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), sameOrigin).wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 	// Two host cookies resolve nothing.
 	env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), sameOrigin, cookieA, cookieA).
 		wantError(t, http.StatusUnauthorized, "unauthenticated", "")

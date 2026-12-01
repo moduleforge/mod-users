@@ -73,7 +73,7 @@ func hostCookie(path, value string, maxAge int, expires time.Time) *http.Cookie 
 }
 
 // SetHostCookie sets the host cookie with value on both of its paths, living
-// until expires (the host session's expires_at) and no longer. A value that
+// until expires (the host session's expires_at) and not past it. A value that
 // has already expired at now sets nothing.
 func SetHostCookie(w http.ResponseWriter, r *http.Request, basePath, value string, expires, now time.Time) {
 	maxAge := int(expires.Sub(now) / time.Second)

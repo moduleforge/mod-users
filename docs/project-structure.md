@@ -126,7 +126,7 @@ docs/
     ssh-keys.md           # SSH public-key ownership: durable design decisions
   jwt-eddsa.md            # EdDSA JWT signing, verify-only deployment, key rotation, JWT_* settings
   cors.md                 # CORS default-deny policy and the CORS_ORIGINS / DEPLOY_MODE behavior
-  cookie-path.md          # USERS_COOKIE_PATH and the oidc_state cookie Path
+  cookie-path.md          # USERS_COOKIE_PATH and the oidc_state and host cookie paths
   consumer-upgrade-notes.md # API, configuration and behavior changes for consumers of this module
   project-structure.md    # this file
   oidc-troubleshooting.md # OIDC configuration troubleshooting checklist
