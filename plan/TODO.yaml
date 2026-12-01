@@ -599,7 +599,7 @@ phases:
           slug: scope-oidc-providers-read-in-host-only-docs
           title: Scope The oidc_providers Read In The Host-Only Party Write Docs
           path: phase-16-remediation-09/001-scope-oidc-providers-read-in-host-only-docs.md
-          done: false
+          done: true
           tier: sonnet-med
           digest: 'Docs-only: oidc_providers host-only write attribution corrected in three docs; denial is an unmapped 500, not 403; authorize/deauthorize do not read oidc_providers.'
           findings:
