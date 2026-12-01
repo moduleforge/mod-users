@@ -505,7 +505,7 @@ phases:
             branch: plan/managed-login-auth-host-14-001
             commit:
                 - fe370f86
-            merge: null
+            merge: 3df5baf804d62c174852a1b65488fc4e11def31a
         - number: 2
           slug: harden-open-redirect-matrix
           title: Exercise Hostile Host And Multi-Origin Refusal In Open-Redirect Matrix
