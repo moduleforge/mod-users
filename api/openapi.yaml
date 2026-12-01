@@ -663,7 +663,10 @@ components:
               nullable: true
               description: The account's primary email, null when it has none.
             profile:
-              $ref: "#/components/schemas/ProfileView"
+              allOf:
+                - $ref: "#/components/schemas/ProfileView"
+              nullable: true
+              description: The profile to act as, null when no profile is available to act as.
         client_app:
           type: object
           required: [client_id, name]

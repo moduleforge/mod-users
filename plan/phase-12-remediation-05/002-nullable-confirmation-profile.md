@@ -23,3 +23,7 @@ Hint file: `api/openapi.yaml`.
 ## References
 
 - Finding `cc17` in this plan's `plan/findings.yaml`: the authorize confirmation `account.profile` can serialize as `null`, but the OpenAPI contract declares it non-nullable.
+
+## Status
+
+succeeded, 2026-12-01. `AuthorizeConfirmation.account.profile` in `api/openapi.yaml` is now nullable (allOf + nullable) with a description. `make lint` passed; no other authorize-response schema declares a non-nullable profile.
