@@ -3252,3 +3252,30 @@ items:
           1. Refuse direct sign-in for client-app slugs at the host: production change in the sign-in services; the documented properties become true; the matrix case at auth_host_security_integration_test.go:160 needs another way to get a client-audience token; needs security review.
           2. Keep the behavior and correct the spec and README: docs only (docs/mod-users-spec.md near line 361, README.md:66, sessions-and-tokens.md).
         Recommended option: none stated.
+    - title: ExchangeHandoff (api/internal/service/sessio…
+      id: Yfxp
+      date: "2026-12-01"
+      tags:
+        - type:security
+        - priority:low
+        - effort:medium
+        - plan/phase:security-parity-and-docs
+        - plan/slug:managed-login-auth-host
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/integration/auth_host_security_integration_test.go
+        lines: 314-321
+        severity: suggestion
+        confidence: medium
+        concerns: security
+        description:
+          ExchangeHandoff (api/internal/service/session_flows.go:352-425) commits the consumption only on a verifier mismatch. When the verifier is correct but a later check fails (ErrAppLoginNotGranted, or ErrSessionRevoked for a dead parent), the transaction rolls back (session_service.go:222), so the code stays redeemable for the rest of its 60 s lifetime. The docs describe the code as single use with consumption in one transaction, and the matrix case for grant removal does not check whether the code survives the refusal. Impact is small because redemption still needs the PKCE verifier and a live parent.
+        recommendation:
+          Decide the intended semantics: either commit consumption before returning the refusal, or document that a code refused for a gate or liveness reason is not spent.
+
+        Question for the user (surfaced by evaluation; not resolved autonomously):
+          Should a handoff redemption with the correct PKCE verifier that is refused for a gate or liveness reason (app login not granted, parent revoked) spend the code, or leave it redeemable for the rest of its 60 s lifetime?
+        Options:
+          1. Spend the code on every refused redemption: commit the consumption before returning the refusal; add a matrix step; needs security review.
+          2. Keep the current behavior and document it: docs state a code refused for a gate or liveness reason is not spent; add a pinning test.
+        Recommended option: Spend the code on every refused redemption.
