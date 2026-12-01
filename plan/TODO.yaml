@@ -340,7 +340,8 @@ phases:
             - MibU
           git:
             branch: plan/managed-login-auth-host-11-003
-            commit: []
+            commit:
+                - d598ca48
             merge: null
         - number: 4
           slug: session-route-authentication-docs
