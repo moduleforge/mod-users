@@ -1,5 +1,14 @@
 version: 2
-items: []
+items:
+    - title: Pre-existing golangci-lint issues under the i
+      id: tEOc
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:security-parity-and-docs
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Pre-existing golangci-lint issues under the integration build tag, outside task 001 and not part of make lint: errcheck conn.Close in api/internal/integration/bootstrap_integration_test.go:50 and :105, and harness_integration_test.go:400; staticcheck S1021 in authorized_invite_integration_test.go:89.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
