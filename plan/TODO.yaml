@@ -349,6 +349,7 @@ phases:
           path: phase-11-remediation-04/004-session-route-authentication-docs.md
           done: false
           tier: sonnet-med
+          digest: Docs now state that /v1/session is mounted behind requireOIDCConfirmed alone and that its registrar authenticates itself (bearer and host cookie). D20 records the 403 and 429 ordering for authorize and logout.
           findings:
             - RcYc
             - YTcj
