@@ -384,5 +384,6 @@ phases:
             - gBar
           git:
             branch: plan/managed-login-auth-host-11-006
-            commit: []
+            commit:
+                - db780a47
             merge: null
