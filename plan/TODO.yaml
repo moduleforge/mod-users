@@ -377,7 +377,7 @@ phases:
           slug: delegation-actor-fallback
           title: Name Only An Available Profile In The Delegation Actor Fallback
           path: phase-11-remediation-04/006-delegation-actor-fallback.md
-          done: false
+          done: true
           tier: sonnet-med
           digest: gateDelegation's fallback actor is now the first available view. With none available, the returned account carries no profile and no login is observed. The change is a pointer-typed Profile on Delegation and ConfirmationAccount, plus a small helper, delegationActor, with a unit test.
           findings:
