@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 7
-    tasks_added: 18
+    tasks_added: 19
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -485,7 +485,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 3
+      tasks_added: 4
       remediates_phase: 5
       tasks:
         - number: 1
@@ -524,6 +524,19 @@ phases:
           tier: sonnet-low
           findings:
             - peqg
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 4
+          slug: harden-mode-parity-tests
+          title: Strengthen Session Parity And Host-Mode Static Tests
+          path: phase-14-remediation-07/004-harden-mode-parity-tests.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - wKR9
+            - uLtk
           git:
             branch: null
             commit: []
