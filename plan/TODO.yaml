@@ -75,7 +75,7 @@ phases:
           tier: opus-med
           digest: 'Client-app audiences accepted only on /v1/session via requireSessionAuth; refused elsewhere. Client-credentials tokens gated at mint and on each request. Registered client origins get credential-free CORS on token, handoff and session routes only. Lookup wired via cfg-carried value and module manifest hook. x3It: static AllowCredentials kept, documented. Tests cover audience matrix, session routes, credential gates, CORS.'
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-03-003
             commit: []
             merge: null
         - number: 4
