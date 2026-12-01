@@ -27,15 +27,6 @@ items:
         - priority:medium
         - effort:medium
       text: 'SessionService.DelegateInTx (api/internal/service/delegation.go) gates and observes a new delegated child as the profile the caller''s host token acts as when the client app admits it, but the token POST /v1/auth/handoff then issues (SessionService.ExchangeHandoff, api/internal/service/session_flows.go) acts as the landing-chain profile (factor credential default, user default, personal, only available), because mod_users.auth_challenges has no column carrying the chosen profile. A user acting as a party profile at the host can therefore land on the personal profile in the client app; the client can switch with POST /v1/session/switch. docs/mf-standards/architecture/auth-host-design.md does not specify the child''s acting profile. Recommendation: decide whether the child token should act as the host token''s profile; if so, carry the profile on the login_handoff challenge (a nullable profile column in model/migrations/sql/0100_baseline.sql) and prefer it in ExchangeHandoff when still available.'
-    - title: 'Unchanged: OIDC step-up start uses credential'
-      id: gLET
-      date: "2026-12-01"
-      tags:
-        - type:ambiguity
-        - plan/phase:auth-host-server
-        - priority:unspecified
-        - effort:unspecified
-      text: 'Unchanged: OIDC step-up start uses credentials include for oidc_state cookie; cross-origin client SPA would not get that cookie. Needs decision or docs must state it does not work cross-origin.'
     - title: Host GUI credentials mode
       id: NvSO
       date: "2026-12-01"
@@ -571,4 +562,14 @@ closed:
         Already fixed. This note said that the 0DuF/br9j request checks belonged to task 004, and
         task 004 shipped them: host_session.go:84-88 (checks before authentication on every authorize
         request) with tests at host_session_test.go:113-118 and :23-38.
+      date: "2026-12-01"
+    - id: gLET
+      title: 'Unchanged: OIDC step-up start uses credential'
+      disposition: dismissed
+      reason: |-
+        Already planned: phase-04-users-gui-host-client/001-gui-host-client-core.md. Requirement 3
+        settles the decision: the two OIDC start POSTs keep `credentials: 'include'` and "are not used
+        against a remote host (OIDC step-up from a client app is unsupported unless the contract doc
+        defines it; surface a clear error)". A client SPA therefore never depends on the cross-origin
+        oidc_state cookie.
       date: "2026-12-01"
