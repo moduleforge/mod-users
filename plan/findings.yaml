@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: startProvider passes only window.location.pa…
-      id: 3Eog
-      date: "2026-12-01"
-      tags:
-        - type:bug
-        - plan/phase:users-gui-host-client
-        - priority:medium
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: gui/src/components/step-up-dialog.tsx
-        lines: 208-214
-        severity: minor
-        confidence: high
-        concerns: correctness
-        description:
-          startProvider passes only window.location.pathname as the return path of the OIDC step-up. AuthorizePage now mounts StepUpDialog on /auth/authorize, whose state lives entirely in the query (client_id, code_challenge, code_challenge_method, state). After a provider step-up the tab returns to the bare authorize path, parseAuthorizeQuery fails, and the page shows the invalid-link error, so the user must restart sign-in from the client app. Password and email-code factors are unaffected (the dialog replays in place). Verified by reading the code; the defect is exposed by the new AuthorizePage though the dialog file is unchanged.
-        recommendation:
-          Pass window.location.pathname + window.location.search as the return path, still validated with isSafeReturnPath (already imported), falling back to undefined when unsafe.
     - title: Finding yIRg confirmed. startProvider passes…
       id: LQIN
       date: "2026-12-01"
@@ -907,4 +888,9 @@ closed:
       title: docs/architecture/sessions-and-tokens.md (Th…
       disposition: dismissed
       reason: 'Already fixed by merge c43338e3: auth.handoff now passes sameOriginCredentials: true (gui/src/lib/api.ts:1538), matching docs/architecture/sessions-and-tokens.md; tests at gui/src/lib/api-host.test.ts:227 (local same-origin) and :252 (remote omit).'
+      date: "2026-12-01"
+    - id: 3Eog
+      title: startProvider passes only window.location.pa…
+      disposition: dismissed
+      reason: 'Already fixed by merge 00b7f847: gui/src/components/step-up-dialog.tsx:212-215 passes pathname + search, gated by isSafeReturnPath, else undefined; covered by step-up-dialog.test.tsx:170 and the task''s authorize-page and oidc-callback-page tests.'
       date: "2026-12-01"
