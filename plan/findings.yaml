@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: When the limiter is full of open windows, ea…
-      id: MibU
-      date: "2026-12-01"
-      tags:
-        - type:optimization
-        - plan/phase:auth-host-server
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/service/authorize_limit.go
-        lines: 47-67
-        severity: minor
-        confidence: medium
-        concerns: efficiency
-        description:
-          When the limiter is full of open windows, each new-session call runs an O(n) sweep (n up to 65536) under the global mutex, so a saturated store repeats the full scan on every refused new session.
-        recommendation:
-          Rate-limit the sweep (e.g. only when the oldest window has closed or at most once per window) or bucket by minute so expiry is O(1).
     - title: Key decision D20 changed without being amend…
       id: YTcj
       date: "2026-12-01"
@@ -549,4 +530,13 @@ closed:
         confirmation's Profile are *ProfileView, and no login observation is written when the actor
         is nil. Unit test TestDelegationActor (api/internal/service/delegation_test.go:150). The
         resulting nullable profile on the wire is a new contract gap, tracked separately as cc17.
+      date: "2026-12-01"
+    - id: MibU
+      title: When the limiter is full of open windows, ea…
+      disposition: dismissed
+      reason: |-
+        Already fixed by merge 0e02c8ba (phase-11 task 003). api/internal/service/authorize_limit.go
+        replaced the O(n) sweep with a container/list ordered by window start: a full store evicts
+        the front (earliest) entry in constant time (allow, lines 52-75); no sweep runs under the
+        mutex. Covered by TestSessionLimiter (api/internal/service/delegation_test.go:13).
       date: "2026-12-01"
