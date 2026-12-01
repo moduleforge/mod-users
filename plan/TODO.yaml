@@ -414,7 +414,7 @@ phases:
           slug: nullable-confirmation-profile
           title: Mark The Authorize Confirmation Profile Nullable In The OpenAPI Contract
           path: phase-12-remediation-05/002-nullable-confirmation-profile.md
-          done: false
+          done: true
           tier: sonnet-low
           digest: AuthorizeConfirmation.account.profile is nullable in api/openapi.yaml with a description, matching the Go pointer serialization. make lint passed.
           findings:
