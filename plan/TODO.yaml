@@ -510,14 +510,16 @@ phases:
           slug: harden-open-redirect-matrix
           title: Exercise Hostile Host And Multi-Origin Refusal In Open-Redirect Matrix
           path: phase-14-remediation-07/002-harden-open-redirect-matrix.md
-          done: false
+          done: true
           tier: sonnet-med
+          digest: Hostile r.Host is now actually applied in the open-redirect matrix, and the multi-origin no-origin-named vector must be refused with redirect_origin named. Both mutations were confirmed to fail the test, then reverted.
           findings:
             - ZV8V
             - Sg8t
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-14-002
+            commit:
+                - 1fd2405e
             merge: null
         - number: 3
           slug: readme-cors-authorize-exclusion
