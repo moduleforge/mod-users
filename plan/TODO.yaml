@@ -362,7 +362,7 @@ phases:
           slug: stale-cookie-statements-in-api-reference
           title: Correct Stale Cookie Statements In The API Reference And OIDC Handler
           path: phase-11-remediation-04/005-stale-cookie-statements-in-api-reference.md
-          done: false
+          done: true
           tier: sonnet-low
           digest: Updated the OpenAPI Authentication paragraph to say that POST /v1/session/authorize and POST /v1/session/logout also read the mf_host_session cookie when no bearer is presented. Reworded the stateCookieName comment so it no longer claims to be the only cookie.
           findings:
