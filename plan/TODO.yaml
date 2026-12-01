@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 4
-    tasks_added: 7
+    tasks_added: 8
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -295,7 +295,7 @@ phases:
       title: Remediation Round 4
       kind: remediation
       security_review: required
-      tasks_added: 2
+      tasks_added: 3
       remediates_phase: 3
       tasks:
         - number: 1
@@ -319,6 +319,19 @@ phases:
           findings:
             - eVOk
             - 0FYF
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 3
+          slug: authorize-limiter-full-store
+          title: Keep The Authorize Limiter Available When Its Store Is Full
+          path: phase-11-remediation-04/003-authorize-limiter-full-store.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - Bf3a
+            - MibU
           git:
             branch: null
             commit: []
