@@ -576,7 +576,7 @@ phases:
           slug: reattach-routeset-doc-comment
           title: Reattach The routeSet Doc Comment In The Parity Test
           path: phase-15-remediation-08/002-reattach-routeset-doc-comment.md
-          done: false
+          done: true
           tier: sonnet-low
           digest: Comment-only move of the routeSet doc comment to sit above func routeSet in api/internal/integration/auth_host_parity_integration_test.go. No behavior change.
           findings:
