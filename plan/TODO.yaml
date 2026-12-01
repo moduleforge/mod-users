@@ -145,7 +145,7 @@ phases:
           tier: sonnet-high
           digest: Managed topology, singleton parity, route surface and no-signing-key behavior tested end to end with real servers and a restricted role; static guards and GUI parity tests added; composeStack is the one composition behind every instance.
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-05-002
             commit: []
             merge: null
         - number: 3
