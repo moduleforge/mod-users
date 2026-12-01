@@ -9,15 +9,6 @@ items:
         - priority:low
         - effort:small
       text: 'Baseline vs binding decision: the binding decision says access_row_permitted is REVOKEd from PUBLIC, but 0100_baseline.sql revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted is an INVOKER wrapper with no REVOKE. Docs state the revoke for the two DEFINER functions and an explicit EXECUTE grant for all three. Reconcile whether the baseline should also revoke the wrapper.'
-    - title: No followups were filed or fixed.
-      id: QKvS
-      date: "2026-12-01"
-      tags:
-        - type:ambiguity
-        - plan/phase:security-parity-and-docs
-        - priority:unspecified
-        - effort:unspecified
-      text: No followups were filed or fixed.
     - title: README.md:66, docs/architecture/sessions-and…
       id: KR4f
       date: "2026-12-01"
@@ -913,4 +904,12 @@ closed:
         accurately as an obligation, and only the client-app side is claimed as
         startup-enforced. Enforcing it belongs to the composing host (app-mfmanager), not
         to this repo.
+      date: "2026-12-01"
+    - id: QKvS
+      title: No followups were filed or fixed.
+      disposition: dismissed
+      reason: |-
+        Not actionable. The text "No followups were filed or fixed." is a task runner's
+        empty-result line captured as an item. It names no file, issue or decision, so no
+        change could resolve it.
       date: "2026-12-01"
