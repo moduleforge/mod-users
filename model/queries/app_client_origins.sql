@@ -21,10 +21,9 @@ WHERE app_id = $1
 ORDER BY origin;
 
 -- name: AppClientOriginExists :one
--- Whether any app registered the origin, for the CORS allow-list.
-SELECT EXISTS (
-    SELECT 1 FROM mod_users.app_client_origins WHERE origin = $1
-) AS registered;
+-- Whether an unarchived app registered the origin, for the CORS allow-list (an
+-- app's archived_at lives on its entities row).
+SELECT mod_users.app_client_origin_is_live(@origin::text) AS registered;
 
 -- name: GetAppClientOriginBySlug :one
 -- The registration of an origin for the app with the given slug; no row when

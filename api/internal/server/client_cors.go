@@ -17,11 +17,12 @@ import (
 const maxClientOriginLen = 2048
 
 // NewClientOriginLookup returns the client-origin lookup of the dynamic CORS
-// policy over pool: one indexed EXISTS probe of mod_users.app_client_origins
-// (app_client_origins_origin_idx) per lookup, uncached, so a registration or
-// removal takes effect on the next request. The composition root installs it
-// with config.Config.SetClientOriginLookup before calling New. A nil pool
-// yields a nil lookup (the dynamic policy stays off).
+// policy over pool: one indexed probe of mod_users.app_client_origins
+// (app_client_origins_origin_idx), joined to the owning app's entity so an
+// archived app's origin is not registered. It runs once per lookup, uncached,
+// so a registration, removal or archive takes effect on the next request. The
+// composition root installs it with config.Config.SetClientOriginLookup before
+// calling New. A nil pool yields a nil lookup (the dynamic policy stays off).
 func NewClientOriginLookup(pool *pgxpool.Pool) config.ClientOriginLookup {
 	if pool == nil {
 		return nil
