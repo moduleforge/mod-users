@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 7
-    tasks_added: 16
+    tasks_added: 17
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -485,7 +485,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 1
+      tasks_added: 2
       remediates_phase: 5
       tasks:
         - number: 1
@@ -499,6 +499,19 @@ phases:
             - KR4f
             - 3HSU
             - U6fN
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 2
+          slug: harden-open-redirect-matrix
+          title: Exercise Hostile Host And Multi-Origin Refusal In Open-Redirect Matrix
+          path: phase-14-remediation-07/002-harden-open-redirect-matrix.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - ZV8V
+            - Sg8t
           git:
             branch: null
             commit: []
