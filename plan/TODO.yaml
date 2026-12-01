@@ -310,7 +310,8 @@ phases:
             - eETZ
           git:
             branch: plan/managed-login-auth-host-11-001
-            commit: []
+            commit:
+                - b18b2560
             merge: null
         - number: 2
           slug: refuse-delegated-impersonation-and-archived-origins
