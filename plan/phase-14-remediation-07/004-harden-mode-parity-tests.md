@@ -27,3 +27,9 @@ security_review: not required
 
 - Finding wKR9: a finding in this plan's `plan/findings.yaml`.
 - Finding uLtk: a finding in this plan's `plan/findings.yaml`.
+
+## Status
+
+Outcome: succeeded (2026-12-01). The GET /v1/session parity now compares recursive member-path shape; the AUTH_HOST_URL scan resolves concatenations and named constants; the exported-API scan asserts it reached api/internal/server, api/internal/config and model/db. `make test`, `make lint` and the full integration package (ephemeral postgres:16) pass; both mutations failed the tests as expected and were reverted.
+
+Files: api/internal/integration/auth_host_parity_integration_test.go, api/internal/config/host_mode_static_test.go

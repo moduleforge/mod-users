@@ -79,28 +79,138 @@ func parseModuleSources(t *testing.T) []parsedSource {
 	return out
 }
 
-// TestAuthHostURLIsReadOnlyInConfig asserts that no Go string literal naming
-// AUTH_HOST_URL appears outside api/internal/config, and that the package does
-// read it.
+// stringConstants maps the name of each package-level string constant of the
+// parsed sources to its value, resolving constants defined from literals and
+// from concatenations of literals and other constants.
+func stringConstants(srcs []parsedSource) map[string]string {
+	consts := map[string]string{}
+	var eval func(e ast.Expr) (string, bool)
+	eval = func(e ast.Expr) (string, bool) {
+		switch x := e.(type) {
+		case *ast.BasicLit:
+			if x.Kind != token.STRING {
+				return "", false
+			}
+			v, err := strconv.Unquote(x.Value)
+			return v, err == nil
+		case *ast.Ident:
+			v, ok := consts[x.Name]
+			return v, ok
+		case *ast.ParenExpr:
+			return eval(x.X)
+		case *ast.BinaryExpr:
+			if x.Op != token.ADD {
+				return "", false
+			}
+			l, ok1 := eval(x.X)
+			r, ok2 := eval(x.Y)
+			return l + r, ok1 && ok2
+		}
+		return "", false
+	}
+	// Iterate to a fixed point so constants defined from later constants resolve.
+	for changed := true; changed; {
+		changed = false
+		for _, src := range srcs {
+			ast.Inspect(src.file, func(n ast.Node) bool {
+				vs, ok := n.(*ast.ValueSpec)
+				if !ok {
+					return true
+				}
+				for i, name := range vs.Names {
+					if i >= len(vs.Values) {
+						break
+					}
+					if _, done := consts[name.Name]; done {
+						continue
+					}
+					if v, ok := eval(vs.Values[i]); ok {
+						consts[name.Name] = v
+						changed = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	return consts
+}
+
+// TestAuthHostURLIsReadOnlyInConfig asserts that no Go string value naming
+// AUTH_HOST_URL appears outside api/internal/config, whether written as a
+// literal, built by string concatenation, or held in a named constant, and that
+// the package does read it.
 func TestAuthHostURLIsReadOnlyInConfig(t *testing.T) {
 	const setting = "AUTH_HOST_URL"
+	srcs := parseModuleSources(t)
+	consts := stringConstants(srcs)
+
+	// constValue resolves an expression made only of literals, constant names
+	// and concatenations to its string value.
+	var constValue func(e ast.Expr) (string, bool)
+	constValue = func(e ast.Expr) (string, bool) {
+		switch x := e.(type) {
+		case *ast.BasicLit:
+			if x.Kind != token.STRING {
+				return "", false
+			}
+			v, err := strconv.Unquote(x.Value)
+			return v, err == nil
+		case *ast.Ident:
+			v, ok := consts[x.Name]
+			return v, ok
+		case *ast.ParenExpr:
+			return constValue(x.X)
+		case *ast.BinaryExpr:
+			if x.Op != token.ADD {
+				return "", false
+			}
+			l, ok1 := constValue(x.X)
+			r, ok2 := constValue(x.Y)
+			return l + r, ok1 && ok2
+		}
+		return "", false
+	}
+
 	inConfig := false
-	for _, src := range parseModuleSources(t) {
+	for _, src := range srcs {
 		isConfig := strings.HasPrefix(src.rel, "api/internal/config/")
-		ast.Inspect(src.file, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			val, err := strconv.Unquote(lit.Value)
-			if err != nil || !strings.Contains(val, setting) {
-				return true
-			}
+		report := func(pos token.Pos, how string) {
 			if isConfig {
 				inConfig = true
-			} else {
-				t.Errorf("%s:%d names %s in a string literal; the setting is read only in api/internal/config",
-					src.rel, src.fset.Position(lit.Pos()).Line, setting)
+				return
+			}
+			t.Errorf("%s:%d names %s as %s; the setting is read only in api/internal/config",
+				src.rel, src.fset.Position(pos).Line, setting, how)
+		}
+		ast.Inspect(src.file, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.BasicLit:
+				if x.Kind != token.STRING {
+					return true
+				}
+				if val, err := strconv.Unquote(x.Value); err == nil && strings.Contains(val, setting) {
+					report(x.Pos(), "a string literal")
+				}
+			case *ast.BinaryExpr:
+				// A concatenation whose parts individually miss the name but whose
+				// value contains it.
+				if x.Op != token.ADD {
+					return true
+				}
+				if val, ok := constValue(x); ok && strings.Contains(val, setting) {
+					if lit, isLit := x.X.(*ast.BasicLit); !isLit || !strings.Contains(lit.Value, setting) {
+						report(x.Pos(), "a concatenated string")
+					}
+				}
+			case *ast.ValueSpec:
+				for i, name := range x.Names {
+					if i < len(x.Values) && strings.Contains(consts[name.Name], setting) {
+						if _, isLit := x.Values[i].(*ast.BasicLit); !isLit {
+							report(name.Pos(), "the value of constant "+name.Name)
+						}
+					}
+				}
 			}
 			return true
 		})
@@ -139,7 +249,9 @@ func TestNoExportedAPITakesARunMode(t *testing.T) {
 		}
 	}
 	checked := 0
+	scanned := map[string]bool{}
 	for _, src := range parseModuleSources(t) {
+		scanned[filepath.ToSlash(filepath.Dir(src.rel))] = true
 		for _, decl := range src.file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || !fn.Name.IsExported() {
@@ -156,8 +268,13 @@ func TestNoExportedAPITakesARunMode(t *testing.T) {
 			checkFields(src, fn, fn.Type.Results)
 		}
 	}
-	if checked < 100 {
-		t.Errorf("only %d exported functions scanned; the scan is vacuous", checked)
+	for _, pkg := range []string{"api/internal/server", "api/internal/config", "model/db"} {
+		if !scanned[pkg] {
+			t.Errorf("the scan did not reach package %s; the scan is vacuous", pkg)
+		}
+	}
+	if checked == 0 {
+		t.Error("no exported functions scanned; the scan is vacuous")
 	}
 }
 
