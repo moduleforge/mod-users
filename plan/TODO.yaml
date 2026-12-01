@@ -624,7 +624,7 @@ phases:
           slug: correct-auth-host-decision-records
           title: Correct D34, D35 And D36 In The Architecture Doc
           path: phase-17-remediation-10/001-correct-auth-host-decision-records.md
-          done: false
+          done: true
           tier: sonnet-med
           digest: D34, D35 and D36 in docs/architecture.md now match client_cors.go and the docs; banned-wording and plan-path greps are clean.
           findings:
