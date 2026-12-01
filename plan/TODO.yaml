@@ -432,6 +432,7 @@ phases:
     - number: 13
       slug: remediation-06
       title: Remediation Round 6
+      diff_base: ceb0a52571f99721c3e37fa3325845e5c901414f
       kind: remediation
       security_review: required
       tasks_added: 2
