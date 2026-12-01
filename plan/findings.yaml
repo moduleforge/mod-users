@@ -129,9 +129,13 @@ items:
         confidence: low
         concerns: security
         description:
-          The authorize redirect is server-supplied only (the query is never navigated to), which satisfies the open-redirect requirement. The only client-side gate is isWebUrl, which allows any http or https URL and so blocks javascript: and data: but not a non-registered host or a downgrade to http. Safety therefore rests entirely on the host building redirect_url from the client app's registered origin (server-enforced, per the contract). Defense-in-depth only.
+          The authorize redirect is server-supplied only (the query is never navigated to), which satisfies the open-redirect requirement. The only client-side gate is isWebUrl, which allows any http or https URL and so blocks javascript: and data: but not a non-registered host or a downgrade to http. Safety rests on the host building redirect_url from the client app's registered origin (server-enforced). Defense-in-depth only.
         recommendation:
-          Optional hardening: require https unless the page itself is on localhost or *.localhost, and optionally require the fragment-bearing path to be the callback path (/auth/callback) so a compromised or buggy host answer cannot land the code elsewhere. No change needed for correctness.
+          Optional hardening: require https unless the page itself is on localhost or *.localhost, and optionally require the fragment-bearing path to be the callback path (/auth/callback).
+
+        Open question (quoted, from finding evaluation): Should this be reclassified from security to enhancement, and should any hardening be done now?
+        Options: (1) Reclassify as enhancement and promote with no change now (security posture unchanged, server enforces the registered origin). (2) Keep security; also require the redirect path to be the client callback path (couples the host page to the client's callback route). (3) Keep security; require https unless localhost or *.localhost, plus the callback-path check (may refuse legitimate http redirects on non-localhost test deployments).
+        Recommended option: (1).
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
