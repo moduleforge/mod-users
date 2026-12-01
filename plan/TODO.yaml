@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 4
-    tasks_added: 9
+    tasks_added: 10
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -295,7 +295,7 @@ phases:
       title: Remediation Round 4
       kind: remediation
       security_review: required
-      tasks_added: 4
+      tasks_added: 5
       remediates_phase: 3
       tasks:
         - number: 1
@@ -345,6 +345,19 @@ phases:
           findings:
             - RcYc
             - YTcj
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 5
+          slug: stale-cookie-statements-in-api-reference
+          title: Correct Stale Cookie Statements In The API Reference And OIDC Handler
+          path: phase-11-remediation-04/005-stale-cookie-statements-in-api-reference.md
+          done: false
+          tier: sonnet-low
+          findings:
+            - SWjE
+            - mJGZ
           git:
             branch: null
             commit: []
