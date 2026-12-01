@@ -420,6 +420,6 @@ phases:
           findings:
             - cc17
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-12-002
             commit: []
             merge: null
