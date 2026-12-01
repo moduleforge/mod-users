@@ -553,6 +553,7 @@ phases:
     - number: 15
       slug: remediation-08
       title: Remediation Round 8
+      diff_base: eb6611270fc0f43675bb1e8976dc3704c348ed6d
       kind: remediation
       security_review: required
       tasks_added: 2
