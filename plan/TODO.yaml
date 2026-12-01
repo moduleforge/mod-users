@@ -78,7 +78,7 @@ phases:
             branch: plan/managed-login-auth-host-03-003
             commit:
                 - f1f7e9c3
-            merge: null
+            merge: 3b245c8dba9d1756b3a1b9f0aade05844e11435d
         - number: 4
           slug: host-cookie
           title: Host Cookie For Authorize And Logout
