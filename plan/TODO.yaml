@@ -633,5 +633,6 @@ phases:
             - 7Kdc
           git:
             branch: plan/managed-login-auth-host-17-001
-            commit: []
+            commit:
+                - dc186865bc0bccd614ae75989a90e612494d8d91
             merge: null
