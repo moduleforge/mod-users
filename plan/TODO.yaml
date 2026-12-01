@@ -309,7 +309,7 @@ phases:
           findings:
             - eETZ
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-11-001
             commit: []
             merge: null
         - number: 2
