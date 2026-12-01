@@ -1,2 +1,9 @@
 version: 1
-plans: []
+plans:
+    - slug: managed-login-auth-host
+      status: working
+      dependencies:
+        /Users/zane/playground/moduleforge/docs-mf-standards:
+            phase: 1 (auth-host-contract-docs)
+            task: all
+            note: Auth-host contract docs merged and the docs/mf-standards submodule bumped before mod-users phase 2 starts.
