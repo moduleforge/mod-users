@@ -314,4 +314,39 @@ describe('AuthorizePage errors', () => {
       `Bearer ${jwtFixture('stepped')}`,
     );
   });
+  test('an OIDC step-up started here returns to the same path with its query, which reaches the confirmation step', async () => {
+    signedInTab();
+    const query = new URLSearchParams(QUERY).toString();
+    const here = `/auth/authorize?${query}`;
+    location.restore();
+    location = stubLocation(`${HOST_ORIGIN}${here}`);
+    const PROVIDER_URL = 'https://idp.test/authorize?state=x';
+    const calls = mockFetch(
+      routes({
+        'GET /v1/auth/providers': () => [{ id: 'google', display_name: 'Google' }],
+        'POST /v1/session/authorize': () =>
+          jsonResponse(
+            { action: { code: 'users.step_up_required', message: 'Confirm.', path: '/step-up' } },
+            409,
+          ),
+        [`POST /v1/session/step-up/oidc/google/start?return=${encodeURIComponent(here)}`]: () => ({
+          authorize_url: PROVIDER_URL,
+        }),
+      }),
+    );
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+    await waitFor(() => expect(location.assigned).toEqual([PROVIDER_URL]));
+    const start = calls.find((c) => c.path.includes('/step-up/oidc/google/start'))!;
+    expect(new URL(start.url).searchParams.get('return')).toBe(here);
+
+    // The provider round trip lands back on the same path and query.
+    cleanup();
+    location.restore();
+    location = stubLocation(`${HOST_ORIGIN}${here}`);
+    mockFetch(routes({ 'POST /v1/session/authorize': () => CONFIRMATION }));
+    mount(Object.fromEntries(new URLSearchParams(window.location.search)) as typeof QUERY);
+    await screen.findByRole('button', { name: 'Continue' });
+    expect(screen.queryByText(/something went wrong/i)).toBeNull();
+  });
 });
