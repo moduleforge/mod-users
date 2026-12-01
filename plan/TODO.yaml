@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 4
-    tasks_added: 5
+    tasks_added: 6
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -294,5 +294,19 @@ phases:
       slug: remediation-04
       title: Remediation Round 4
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 3
-      tasks: []
+      tasks:
+        - number: 1
+          slug: gate-sign-in-host-cookie-on-request-checks
+          title: Issue The Host Cookie Only On Same-Origin JSON Sign-In Requests
+          path: phase-11-remediation-04/001-gate-sign-in-host-cookie-on-request-checks.md
+          done: false
+          tier: opus-med
+          findings:
+            - eETZ
+          git:
+            branch: null
+            commit: []
+            merge: null
