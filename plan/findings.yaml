@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Pre-existing golangci-lint issues under the i
-      id: tEOc
-      date: "2026-12-01"
-      tags:
-        - type:style
-        - plan/phase:security-parity-and-docs
-        - priority:low
-        - effort:small
-      text: 'Pre-existing golangci-lint issues under the integration build tag, outside task 001 and not part of make lint: errcheck conn.Close in api/internal/integration/bootstrap_integration_test.go:50 and :105, and harness_integration_test.go:400; staticcheck S1021 in authorized_invite_integration_test.go:89.'
     - title: 'Baseline vs binding decision: the binding dec'
       id: U6fN
       date: "2026-12-01"
@@ -914,4 +905,9 @@ closed:
       title: Nested plan-summary doc under docs/mf-standa…
       disposition: dismissed
       reason: 'Not actionable in this repo or plan: docs/mf-standards/plan/plan-summary-submodule-propagation.md lives inside the docs/mf-standards git submodule (gitlink 160000), pinned at 4ce3e3dd2b55 both at diff_base ceb0a525 and at HEAD, so it pre-exists and this plan did not touch it. It is the docs-mf-standards repo''s own plan-directory summary; mod-users cannot edit submodule content, and plan/ summaries are not durable project docs that need README reachability. Any change belongs upstream, or in the reachability check excluding submodule and nested plan/ paths.'
+      date: "2026-12-01"
+    - id: tEOc
+      title: Pre-existing golangci-lint issues under the i
+      disposition: promoted
+      ref: tEOc
       date: "2026-12-01"
