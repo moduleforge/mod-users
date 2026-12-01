@@ -3215,3 +3215,13 @@ items:
           ProfileRemedy.startProviderStepUp still builds the OIDC step-up return path from window.location.pathname only, so it drops the query string, the same defect the diff fixes in StepUpDialog. Outside the stated intent, which names only StepUpDialog. credentials-panel.tsx (line ~291) uses the same pattern and was not inspected in detail.
         recommendation:
           Consider applying the same pathname + search change in profile-remedy.tsx, and checking credentials-panel.tsx, if those pages can carry query parameters.
+    - title: Pre-existing golangci-lint issues under the i
+      id: tEOc
+      date: "2026-12-01"
+      tags:
+        - type:style
+        - priority:low
+        - effort:small
+        - plan/phase:security-parity-and-docs
+        - plan/slug:managed-login-auth-host
+      text: 'Pre-existing golangci-lint issues under the integration build tag, outside task 001 and not part of make lint: errcheck conn.Close in api/internal/integration/bootstrap_integration_test.go:50 and :105, and harness_integration_test.go:400; staticcheck S1021 in authorized_invite_integration_test.go:89.'
