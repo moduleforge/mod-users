@@ -100,7 +100,7 @@ phases:
           slug: gui-host-client-core
           title: GUI Host Client Core
           path: phase-04-users-gui-host-client/001-gui-host-client-core.md
-          done: false
+          done: true
           tier: sonnet-high
           digest: 'Task 001 GUI host client core implemented: auth-host discovery, remote sign-in with PKCE and sessionStorage state, host routing and same-origin credentials in api.ts, AuthProvider and RequireAuth remote mode. make build.gui, make lint, and gui bun test (576 pass) succeeded.'
           git:
