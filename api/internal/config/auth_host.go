@@ -2,6 +2,7 @@ package config
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -88,6 +89,32 @@ func parseHostOrigin(raw string, mode DeployMode) (origin, problem string) {
 		return "", "must use https (plain http is allowed only for localhost, a *.localhost name, 127.0.0.1, or DEPLOY_MODE=local)"
 	}
 	return scheme + "://" + strings.ToLower(u.Host), ""
+}
+
+// clientOriginFormat is the shape mod_users.app_client_origins accepts (the
+// app_client_origins_origin_format CHECK): a bare lowercase https origin, or an
+// http origin on localhost, a *.localhost name or 127.0.0.1.
+var clientOriginFormat = regexp.MustCompile(
+	`^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$` +
+		`|^http://(([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*localhost|127\.0\.0\.1)(:[0-9]{1,5})?$`)
+
+// ParseClientOrigin validates raw as the browser origin of a client app and
+// returns it normalized: trimmed like a CORS_ORIGINS entry, parsed by the same
+// origin parser as AUTH_HOST_URL (an absolute https origin, plain http only for
+// localhost, a *.localhost name or 127.0.0.1; no user information, path, query
+// or fragment), lowercased, and then held to the registry's schema format. The
+// problem message is a fixed string that never echoes raw.
+func ParseClientOrigin(raw string) (origin, problem string) {
+	// DeployModeServerless is any production-like mode: plain http is accepted
+	// only for the loopback names.
+	origin, problem = parseHostOrigin(strings.TrimSpace(raw), DeployModeServerless)
+	if problem != "" {
+		return "", problem
+	}
+	if !clientOriginFormat.MatchString(origin) {
+		return "", "must be a bare lowercase scheme://host[:port] origin"
+	}
+	return origin, ""
 }
 
 // isLoopbackHost reports whether host (lowercase, without a port) is a name

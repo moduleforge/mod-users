@@ -43,6 +43,7 @@ func loadWith(t *testing.T, extra map[string]string) (*config.Config, error) {
 		"AUTH_ACCESS_TOKEN_TTL", "AUTH_SESSION_MAX_AGE", "AUTH_SESSION_IDLE_TIMEOUT",
 		"AUTH_CLIENT_CREDENTIALS_TTL", "AUTH_IMPERSONATION_TTL", "AUTH_IMPERSONATION_MAX",
 		"AUTH_SELF_SERVICE_MAX_AUTH_AGE", "AUTH_DEFAULT_AUDIENCE", "AUTH_ACCEPTED_AUDIENCES", "AUTH_HOST_URL",
+		"AUTH_AUTHORIZE_RATE_LIMIT",
 	} {
 		t.Setenv(k, "")
 	}
@@ -192,6 +193,8 @@ func TestLoadAuthLifetimesAndAudiences(t *testing.T) {
 		"unparseable":             {map[string]string{"AUTH_SELF_SERVICE_MAX_AUTH_AGE": "soon"}, "AUTH_SELF_SERVICE_MAX_AUTH_AGE"},
 		"impersonation max < ttl": {map[string]string{"AUTH_IMPERSONATION_TTL": "40m", "AUTH_IMPERSONATION_MAX": "30m"}, "AUTH_IMPERSONATION_MAX"},
 		"blank default audience":  {map[string]string{"AUTH_DEFAULT_AUDIENCE": "   "}, "AUTH_DEFAULT_AUDIENCE"},
+		"zero authorize limit":    {map[string]string{"AUTH_AUTHORIZE_RATE_LIMIT": "0"}, "AUTH_AUTHORIZE_RATE_LIMIT"},
+		"non-numeric authorize":   {map[string]string{"AUTH_AUTHORIZE_RATE_LIMIT": "many"}, "AUTH_AUTHORIZE_RATE_LIMIT"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadWith(t, tc.env)
@@ -199,5 +202,23 @@ func TestLoadAuthLifetimesAndAudiences(t *testing.T) {
 				t.Fatalf("expected %s error, got %v", tc.wantSub, err)
 			}
 		})
+	}
+}
+
+func TestLoadAuthorizeRateLimit(t *testing.T) {
+	_, pemStr := genEd25519PEM(t)
+	cfg, err := loadWith(t, map[string]string{"JWT_SIGNING_KEY": pemStr})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Auth.AuthorizeRateLimit != config.DefaultAuthorizeRateLimit {
+		t.Errorf("default AuthorizeRateLimit = %d, want %d", cfg.Auth.AuthorizeRateLimit, config.DefaultAuthorizeRateLimit)
+	}
+	cfg, err = loadWith(t, map[string]string{"JWT_SIGNING_KEY": pemStr, "AUTH_AUTHORIZE_RATE_LIMIT": " 7 "})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Auth.AuthorizeRateLimit != 7 {
+		t.Errorf("AuthorizeRateLimit = %d, want 7", cfg.Auth.AuthorizeRateLimit)
 	}
 }

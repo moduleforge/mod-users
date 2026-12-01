@@ -210,6 +210,17 @@ provides:
       args:
         - service:observerGroup
 
+    # appClientOriginService — the client-origin registry
+    # (mod_users.app_client_origins): RegisterOriginInTx, RemoveOriginInTx and
+    # ListOriginsInTx by app slug, in the caller's transaction. The host's
+    # deployer (MFManager) registers a client app's browser origins at deploy;
+    # they are the only redirect targets of POST /v1/session/authorize. It has
+    # no HTTP route and holds no state.
+    - name: appClientOriginService
+      type: "*usersservice.AppClientOriginService"
+      constructor: usersservice.NewAppClientOriginService
+      args: []
+
     # collaboratorGate — the outside-collaborator check mod-authz consults when
     # a profile outside a party's own is added to the party's actor group or
     # named as a grant actor: it compares the profile holder's credentials with
@@ -361,7 +372,9 @@ provides:
         - service:profileService
         - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
-    # sessionHandler — /v1/session: current session, switch, fork, step-up, logout.
+    # sessionHandler — /v1/session: current session, switch, fork, step-up,
+    # logout, and authorize (delegation of the host session to a registered
+    # client app).
     - name: sessionHandler
       type: "*handlers.SessionHandler"
       constructor: handlers.NewSessionHandler
@@ -489,7 +502,7 @@ provides:
       register: handlers.RegisterBootstrapRoutes
 
     # /v1/session — current session, switch, fork, step-up (password, email
-    # code, OIDC) and logout. Every route is bearer-authenticated.
+    # code, OIDC), logout and authorize. Every route is bearer-authenticated.
     # register_args supplies the OIDC handler for the step-up start.
     - prefix: /v1/session
       handler: sessionHandler

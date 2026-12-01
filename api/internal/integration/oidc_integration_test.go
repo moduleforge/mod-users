@@ -402,23 +402,30 @@ SELECT binding_hash FROM mod_users.auth_challenges WHERE kind = 'login_handoff' 
 		t.Fatalf("stored binding_hash = %q, want the verifier's challenge %q", stored, want)
 	}
 
-	// The bare code does not redeem: no verifier, a wrong one, a malformed one,
-	// and the challenge itself (what an observer of /start sees) are all refused.
+	// The bare code does not redeem. A request without a verifier is a 400 and
+	// leaves the code alone; the legitimate browser still redeems it, once.
 	env.do(t, http.MethodPost, "/v1/auth/handoff", "", map[string]string{"code": code}).wantStatus(t, http.StatusBadRequest)
 	env.do(t, http.MethodPost, "/v1/auth/handoff", "", map[string]string{"code": code, "verifier": ""}).wantStatus(t, http.StatusBadRequest)
+	env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code)).wantStatus(t, http.StatusOK)
+	env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code)).
+		wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
+
+	// A wrong verifier, a malformed one, and the challenge itself (what an
+	// observer of /start sees) are refused, and each spends the code: a code
+	// admits one verifier attempt.
 	for _, v := range []string{
 		strings.Repeat("a", 43),                // wrong
 		"short",                                // malformed
 		auth.HandoffChallenge(handoffVerifier), // the challenge, not the verifier
 	} {
-		env.do(t, http.MethodPost, "/v1/auth/handoff", "", map[string]string{"code": code, "verifier": v}).
+		env.idpReturns(t, idpIdentity(uniq("bound")+"@example.test", true), auth.StatePayload{})
+		_, frag, _ := env.callback(t, provider)
+		fresh := frag.Get("handoff")
+		env.do(t, http.MethodPost, "/v1/auth/handoff", "", map[string]string{"code": fresh, "verifier": v}).
+			wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
+		env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(fresh)).
 			wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
 	}
-
-	// None of those spent the code: the legitimate browser still redeems it, once.
-	env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code)).wantStatus(t, http.StatusOK)
-	env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code)).
-		wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
 }
 
 func TestOIDC_Start_RequiresAHandoffChallenge(t *testing.T) {

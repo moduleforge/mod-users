@@ -254,6 +254,7 @@ func TestSessionConfigFrom(t *testing.T) {
 			DefaultAudience: "aud", AccessTokenTTL: time.Hour, SessionMaxAge: 2 * time.Hour,
 			SessionIdleTimeout: 3 * time.Hour, ClientCredentialsTTL: 4 * time.Minute,
 			ImpersonationTTL: 5 * time.Minute, ImpersonationMax: 6 * time.Minute,
+			AuthorizeRateLimit: 7,
 		},
 	}
 	got := SessionConfigFrom(cfg)
@@ -261,6 +262,7 @@ func TestSessionConfigFrom(t *testing.T) {
 		Issuer: "the-issuer", DefaultAudience: "aud", AccessTokenTTL: time.Hour, SessionMaxAge: 2 * time.Hour,
 		IdleTimeout: 3 * time.Hour, ClientCredentialsTTL: 4 * time.Minute,
 		ImpersonationTTL: 5 * time.Minute, ImpersonationMax: 6 * time.Minute,
+		AuthorizeRateLimit: 7,
 	}
 	if got != want {
 		t.Errorf("SessionConfigFrom = %+v, want %+v", got, want)

@@ -27,6 +27,7 @@ func TestRegisterSessionRoutes(t *testing.T) {
 	want := []string{
 		"GET /", "POST /switch", "POST /fork", "POST /step-up/password",
 		"POST /step-up/email-code/request", "POST /step-up/email-code/verify", "POST /logout",
+		"POST /authorize",
 	}
 	sort.Strings(got)
 	sort.Strings(want)
@@ -43,6 +44,7 @@ func TestRoutesRefuseCallsOutsideRequireAuthAndNonInteractiveCallers(t *testing.
 		{http.MethodGet, "/"}, {http.MethodPost, "/switch"}, {http.MethodPost, "/fork"},
 		{http.MethodPost, "/step-up/password"}, {http.MethodPost, "/step-up/email-code/request"},
 		{http.MethodPost, "/step-up/email-code/verify"}, {http.MethodPost, "/logout"},
+		{http.MethodPost, "/authorize"},
 	}
 	cases := []struct {
 		name string

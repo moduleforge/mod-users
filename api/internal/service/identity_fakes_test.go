@@ -31,6 +31,7 @@ type fakeUsersQ struct {
 	countInteractive   func(int64) (int64, error)
 	revokeCredential   func(usersdb.RevokeCredentialParams) (usersdb.Credential, error)
 	revokeSessions     func(int64) ([]usersdb.Session, error)
+	revokeDelegated    func(usersdb.RevokeDelegatedChildrenParams) ([]usersdb.Session, error)
 	getIdentifierByID  func(int64) (usersdb.UserIdentifier, error)
 	markVerified       func(int64) (usersdb.UserIdentifier, error)
 	getActiveEmailOTP  func(int64) (usersdb.GetActiveEmailOTPByIdentifierRow, error)
@@ -95,6 +96,14 @@ func (f *fakeUsersQ) RevokeCredential(_ context.Context, a usersdb.RevokeCredent
 
 func (f *fakeUsersQ) RevokeSessionsHoldingCredential(_ context.Context, id int64) ([]usersdb.Session, error) {
 	return f.revokeSessions(id)
+}
+
+// RevokeDelegatedChildren revokes nothing unless revokeDelegated is set.
+func (f *fakeUsersQ) RevokeDelegatedChildren(_ context.Context, a usersdb.RevokeDelegatedChildrenParams) ([]usersdb.Session, error) {
+	if f.revokeDelegated == nil {
+		return nil, nil
+	}
+	return f.revokeDelegated(a)
 }
 
 // fakeCoreQ implements the subset of coredb.Querier the unit tests touch.

@@ -58,3 +58,16 @@ architectural_impact: true
 - After the authorize handler and rate limit.
 - After redemption, parent-live checks, cascade and logout.
 - After the integration tests.
+
+## Status
+
+- **Outcome:** succeeded (2026-11-30).
+- **Validation:** `make build.api`, `make test` (Go unit and 458 GUI tests) and `make lint` pass; `api/internal/authz`, `api/internal/config` and `api/internal/integration` integration suites pass on an ephemeral `postgres:16` container; `/v1/session/authorize` is in `api/openapi.yaml`; the new manifest entry `appClientOriginService` and the delegation types are re-exported in `api/usersservice/service.go`; plan-provenance check clean.
+- **Affected source:** `api/internal/service/delegation.go`, `api/internal/service/client_origins.go`, `api/internal/service/authorize_limit.go`, `api/internal/service/session_service.go`, `api/internal/service/session_flows.go`, `api/internal/service/credential_service.go`, `api/internal/handlers/session/authorize.go`, `api/internal/handlers/session/handler.go`, `api/internal/handlers/auth/token.go`, `api/internal/config/auth_host.go`, `api/internal/config/config.go`, `api/usersservice/service.go`, `moduleforge.module.yaml`, `api/openapi.yaml`, `api/internal/integration/delegation_integration_test.go`, docs (`README.md`, `.env.example`, `docs/architecture/sessions-and-tokens.md`, `docs/mod-users-spec.md`).
+- **Rules chosen, traced to the contract doc:**
+  - Landing profile: at delegation the gate and the `login` observation use the caller token's acting profile when the client app admits it, else the landing chain (as sign-in); refusal mirrors sign-in (`ErrAppLoginNotGranted` only when no profile is available and one is gate-locked). Redemption runs the landing chain (contract silent; the assumption's parent-profile default is honored at delegation only, recorded as a finding).
+  - Multiple origins: optional `redirect_origin` that must equal a registered origin exactly; required (400 `users.redirect_origin_required`) when the app registered several; otherwise the only origin. Contract: "builds the redirect target server-side from the registered client origins only".
+  - Rate limit: per host session, `AUTH_AUTHORIZE_RATE_LIMIT` (default 30 per minute), every call counted, 429 `rate_limited`. Contract: "rate-limits POST /v1/session/authorize per host session, the limit ships with a documented secure default in host configuration ... Every authorize call counts". In-process, bounded store, fail closed when full.
+  - Errors: 403 `forbidden` with details `users.client_not_registered` (unknown, archived, origin-less, unregistered origin, the host's own app; identical bodies), `users.delegation_not_allowed`, `users.app_login_not_granted`; 400 `invalid_input` per field; 401 for no live session. Contract: Authorize errors table.
+  - Handoff verifier: a wrong or malformed verifier spends the code (contract, Session model: "One verifier attempt"). This follows the contract over this document's Requirement 5 wording; see the report.
+- **Not in this task:** the host request checks (`Sec-Fetch-Site`/`Origin`/JSON) and the cookie path (`confirm`, `confirmation_required`) — the `confirm` field is accepted and ignored on the bearer path.

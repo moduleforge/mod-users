@@ -257,3 +257,34 @@ func TestLocalHostModeNeedsASigningKey(t *testing.T) {
 		t.Fatalf("want a JWT_SIGNING_KEY error in local host mode, got %v", err)
 	}
 }
+
+func TestParseClientOrigin(t *testing.T) {
+	t.Parallel()
+	ok := map[string]string{
+		"https://app.example.com":      "https://app.example.com",
+		" https://App.Example.COM/ ":   "https://app.example.com",
+		"https://app.example.com:8443": "https://app.example.com:8443",
+		"http://localhost:5173":        "http://localhost:5173",
+		"http://todo.localhost":        "http://todo.localhost",
+		"http://a.b.localhost:3000":    "http://a.b.localhost:3000",
+		"http://127.0.0.1:8080":        "http://127.0.0.1:8080",
+	}
+	for in, want := range ok {
+		got, problem := config.ParseClientOrigin(in)
+		if problem != "" || got != want {
+			t.Errorf("ParseClientOrigin(%q) = %q, %q; want %q", in, got, problem, want)
+		}
+	}
+	for _, in := range []string{
+		"", "app.example.com", "ftp://app.example.com", "http://app.example.com",
+		"https://app.example.com/path", "https://app.example.com?x=1", "https://app.example.com#f",
+		"https://user@app.example.com", "https://*.example.com", "https://app_x.example.com",
+		"https://[::1]:443", "https://app.example.com:", "javascript:alert(1)", "https://-bad.example.com",
+	} {
+		if got, problem := config.ParseClientOrigin(in); problem == "" {
+			t.Errorf("ParseClientOrigin(%q) = %q, want a problem", in, got)
+		} else if strings.Contains(problem, in) && in != "" {
+			t.Errorf("problem %q echoes the input", problem)
+		}
+	}
+}

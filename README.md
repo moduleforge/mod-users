@@ -51,6 +51,7 @@ Access tokens are EdDSA (Ed25519) JWTs that carry a server-side session or non-i
 | `AUTH_IMPERSONATION_TTL` | `30m` | Lifetime of one impersonation session at its start and of each renewal (`POST /v1/impersonations/current/renew`) |
 | `AUTH_IMPERSONATION_MAX` | `60m` | Longest an impersonation session lives from its start, renewals included (not shorter than the TTL) |
 | `AUTH_SELF_SERVICE_MAX_AUTH_AGE` | `10m` | How recent `auth_time` must be for self-service credential and identifier changes |
+| `AUTH_AUTHORIZE_RATE_LIMIT` | `30` | `POST /v1/session/authorize` calls one host session may make per minute; every call counts, and a call over the limit answers `429 rate_limited` |
 | `AUTH_DEFAULT_AUDIENCE` | `mod-users` | `aud` of a token whose session has no app |
 | `AUTH_ACCEPTED_AUDIENCES` | unset: the default audience plus any registered app slug | Comma-separated `aud` values bearer tokens may carry |
 | `AUTH_HOST_URL` | unset: this deployment is its own authorization host | Absolute `https` origin (no path) of the authorization host a client app delegates sign-in to. When set, `GET /v1/auth/host` answers `remote`, the app mounts no sign-in, session, impersonation, bootstrap or OIDC-configuration route and no `/v1/me` write, and it needs `AUTH_DEFAULT_AUDIENCE` set to its own slug, `AUTH_ACCEPTED_AUDIENCES` set to that slug alone, and `JWT_VERIFY_PUBLIC_KEYS` (unless it holds `JWT_SIGNING_KEY`) |

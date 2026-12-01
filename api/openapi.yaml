@@ -541,7 +541,9 @@ components:
       properties:
         code:
           type: string
-          description: The one-time code the OIDC callback redirect carried in `#handoff=`.
+          description: |
+            The one-time code an OIDC callback redirect carried in `#handoff=`,
+            or that `POST /v1/session/authorize` delivered in `#code=`.
         verifier:
           type: string
           minLength: 43
@@ -549,10 +551,63 @@ components:
           pattern: "^[A-Za-z0-9._~-]{43,128}$"
           description: |
             The random verifier whose SHA-256 (unpadded base64url) challenge the
-            browser sent to `GET /v1/auth/oidc/{provider}/start`. The code is
+            browser sent to `GET /v1/auth/oidc/{provider}/start` or the client
+            tab put in the authorize request's `code_challenge`. The code is
             redeemable only with it.
 
     # -- Session requests --
+
+    AuthorizeRequest:
+      type: object
+      required: [client_id, code_challenge, code_challenge_method, state]
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+          maxLength: 128
+          description: The client app's slug.
+        code_challenge:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          description: |
+            The client tab's PKCE challenge: the unpadded base64url SHA-256 of
+            the verifier it later presents to `POST /v1/auth/handoff`.
+        code_challenge_method:
+          type: string
+          enum: [S256]
+        state:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: |
+            The client's opaque anti-forgery value, returned URL-encoded in the
+            redirect fragment and never interpreted by the host.
+        redirect_origin:
+          type: string
+          description: |
+            Optional: which registered origin of the client app receives the
+            code. It must equal a registered origin exactly. Required when the
+            app registered more than one origin; otherwise the app's only
+            registered origin is used. A caller-supplied URL that is not
+            registered is never used.
+        confirm:
+          type: boolean
+          description: |
+            The host-cookie confirmation flag. A bearer-authenticated call
+            ignores it.
+
+    AuthorizeResponse:
+      type: object
+      required: [redirect_url]
+      properties:
+        redirect_url:
+          type: string
+          description: |
+            `<registered origin>/auth/callback#code=<code>&state=<state>`, with
+            the code and state URL-encoded. The code is single use, lives 60
+            seconds, and redeems only with the verifier of `code_challenge`.
 
     SwitchRequest:
       type: object
@@ -1967,7 +2022,7 @@ paths:
 
   /v1/auth/handoff:
     post:
-      summary: Exchange an OIDC handoff code for tokens
+      summary: Exchange a handoff or authorize code for tokens
       description: |
         Exchanges the one-time code an OIDC callback redirect carried
         (`#handoff=<code>`) for the token response, once. The request must also carry
@@ -1975,8 +2030,13 @@ paths:
         code is bound to that challenge and cannot be redeemed without the
         verifier. A missing `code` or `verifier` is 400; a spent, expired or unknown
         code, or a wrong or malformed verifier, is 401 `users.invalid_credentials`
-        (the causes are indistinguishable). A wrong verifier does not spend the
-        code.
+        (the causes are indistinguishable). A wrong or malformed verifier spends
+        the code: each code admits one verifier attempt. The same route redeems
+        the code of `POST /v1/session/authorize` (`#code=` on the client app's
+        `/auth/callback`): the token response is then for the delegated child
+        session, with `aud` the client app's slug and `sid` the child's uuid, and
+        a child whose host session is revoked or expired is 401
+        `users.session_revoked`.
       tags: [Auth]
       operationId: handoff
       security: []
@@ -2397,11 +2457,84 @@ paths:
         "409":
           $ref: "#/components/responses/StepUpRequired"
 
+  /v1/session/authorize:
+    post:
+      summary: Delegate the host session to a client app
+      description: |
+        Delegates the caller's host session to the registered client app
+        `client_id`: the host finds or creates the live delegated child session
+        of (this session, the app), with the host session's factors,
+        `auth_time` and expiry, runs the app's `login` gate, and answers the URL
+        the host GUI navigates to. The redirect target is built only from the
+        app's registered origins. Every response carries
+        `Cache-Control: no-store`, and no error carries a `redirect_url` or a
+        code.
+
+        The caller's session must be a live host session: not a delegated
+        child, not an impersonation, and of the host's own audience. Each host
+        session may call this route `AUTH_AUTHORIZE_RATE_LIMIT` times per
+        minute (default 30); every call counts, refused ones included.
+
+        Errors, in order: 401 for no live session; 400 `invalid_input` for a
+        malformed request (per-field codes `users.client_id_required`,
+        `users.code_challenge_required`, `users.code_challenge_invalid`,
+        `users.code_challenge_method_invalid`, `users.state_required`,
+        `users.state_invalid`, and `users.redirect_origin_required` when the
+        app registered several origins and none was named); 429
+        `rate_limited` over the limit; 403 `forbidden` with detail
+        `users.delegation_not_allowed` for a delegated, impersonation or
+        client-audience source session, `users.client_not_registered` for an
+        unknown or archived app, an app with no registered origin, or an
+        unregistered `redirect_origin` (answered identically), and
+        `users.app_login_not_granted` when the account holds no `login` grant
+        on the app; 409 `users.step_up_required` (action) when the app's gate
+        needs a fresher authentication.
+      tags: [Session]
+      operationId: authorize
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizeRequest"
+      responses:
+        "200":
+          description: The redirect URL carrying the one-time code.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/StepUpRequired"
+        "429":
+          description: |
+            The host session exceeded `AUTH_AUTHORIZE_RATE_LIMIT` authorize
+            calls in the current minute (`error.code: rate_limited`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/session/logout:
     post:
       summary: Log out
       description: |
-        Revokes the caller's session (revoke reason `logout`) and its refresh lineages. The body is ignored.
+        Revokes the caller's session (revoke reason `logout`) and its refresh
+        lineages. A host session's logout also revokes every app session
+        delegated from it (revoke reason `parent_revoked`). A delegated child's
+        logout (an in-app logout) revokes that child only: the host session and
+        the other apps' sessions stay live. The body is ignored.
       tags: [Session]
       operationId: logout
       responses:

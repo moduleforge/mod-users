@@ -73,7 +73,7 @@ func TestFacadeRegistrarsByHostMode(t *testing.T) {
 	if got := sessionRoutes(remote); len(got) != 0 {
 		t.Errorf("remote /v1/session routes = %v, want none", got)
 	}
-	if got := sessionRoutes(nil); len(got) != 8 || !contains(got, "POST /step-up/oidc/{provider}/start") {
+	if got := sessionRoutes(nil); len(got) != 9 || !contains(got, "POST /step-up/oidc/{provider}/start") || !contains(got, "POST /authorize") {
 		t.Errorf("local /v1/session routes = %d: %v", len(got), got)
 	}
 	if got := impersonationRoutes(remote); len(got) != 0 {
