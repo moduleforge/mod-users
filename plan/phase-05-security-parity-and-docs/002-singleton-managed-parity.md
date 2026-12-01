@@ -35,3 +35,11 @@ Prove that singleton and managed mode run the same mod-users code, differing onl
 - After the three-instance managed topology test.
 - After the singleton parity and route-surface assertions.
 - After the GUI parity tests.
+
+## Status
+
+- Outcome: succeeded (2026-12-01).
+- Added `api/internal/integration/auth_host_parity_integration_test.go`: the managed topology (host, two invite-only client apps over restricted roles, full sequence), singleton-versus-managed parity (same assertions, same Authenticator liveness statement and statement set), the route surface and the no-signing-key check. `composeStack` in `harness_integration_test.go` is the single composition behind `newStack` and the client-app and singleton instances; `definer_liveness_integration_test.go` gained `clientAppConfigFor` and `newRestrictedAppPoolTraced`, and its restricted role may read `oidc_config`, `oidc_providers` and `app_client_origins`.
+- Added `api/internal/config/host_mode_static_test.go` (runs with the unit tests): `AUTH_HOST_URL` is a string literal only in `api/internal/config`; no exported function takes or returns a run-mode or install-mode value.
+- Added `gui/src/lib/auth-host-parity.test.tsx`: sign-in entry under local and remote discovery (PKCE challenge bound to the stored verifier), and the callback plus a refresh at the host with the rotated token replayed on the app API.
+- Validation: ephemeral postgres:16 integration run of authz, config and integration suites passed; `make test` and `make lint` passed; `go vet -tags=integration` clean. No schema, manifest or generated code changed, so `mfgen generate`, the generated build and the migration contract test were not applicable.
