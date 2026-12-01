@@ -400,7 +400,7 @@ phases:
           slug: host-cookie-issuance-ignores-archived-apps
           title: Count Only Unarchived Apps' Origins When Deciding Host Cookie Issuance
           path: phase-12-remediation-05/001-host-cookie-issuance-ignores-archived-apps.md
-          done: false
+          done: true
           tier: sonnet-med
           digest: Archived-app origins no longer count toward host cookie issuance via mod_users.any_app_client_origin_is_live; integration test added; make test, lint and integration suites passed on ephemeral postgres:16.
           findings:
