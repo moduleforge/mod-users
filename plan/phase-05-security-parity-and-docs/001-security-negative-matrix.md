@@ -10,7 +10,7 @@ Add one consolidated integration suite that drives the shipped auth host through
 
 New file(s) in `api/internal/integration` (for example `auth_host_security_integration_test.go`), table-driven where it reads naturally, each case naming the threat it covers:
 
-1. **Codes**: replayed code (second redemption refused); expired code (past 60 s; drive the clock the way existing challenge tests do); PKCE mismatch (refused, does not spend; the right verifier then succeeds); missing verifier (400); a code redeemed for a child whose parent has since been revoked (refused).
+1. **Codes**: replayed code (second redemption refused); expired code (past 60 s; drive the clock the way existing challenge tests do); PKCE mismatch (a failed verifier at `POST /v1/auth/handoff` is refused and consumes the code; the code is single-use, so a retry with the right verifier is also refused); missing verifier (400); a code redeemed for a child whose parent has since been revoked (refused).
 2. **Delegation sources**: authorize with a child token (refused), with an impersonation token (refused, D6), with a revoked or expired host session (401), with a token whose audience is a client app (refused).
 3. **Audience confusion**: app A's token at app B's liveness/authenticator (refused); app A's token at the host's non-session routes (`/v1/me`, `/v1/principals`) refused with an empty `AUTH_ACCEPTED_AUDIENCES` at the host; host token at a client app refused; a token with an unknown audience refused.
 4. **Client-credentials gate**: mint for an invite-only app without the grant refused; with the grant allowed; the issued `cid` token refused on the next request after the grant is removed.
