@@ -495,6 +495,7 @@ phases:
           path: phase-14-remediation-07/001-least-privilege-client-app-grants.md
           done: false
           tier: opus-med
+          digest: 'Made the client-app database role least privilege. In remote host mode boot merges the env provider registry alone via config.MergeEnvProviders and reads no oidc_providers row, so no client secret is read. The four docs state the same grant set: EXECUTE on owning_party_gate, session_liveness and access_row_permitted, plus SELECT on oidc_config, and no access to the client-origin registry or OIDC secrets. The restricted test role drops app_client_origins and oidc_providers. New tests show a 42501 on the client_secret read and a successful remote-mode boot under that role.'
           findings:
             - 12Fo
             - KR4f
