@@ -532,7 +532,8 @@ phases:
             - peqg
           git:
             branch: plan/managed-login-auth-host-14-003
-            commit: []
+            commit:
+                - 256ca5da
             merge: null
         - number: 4
           slug: harden-mode-parity-tests
