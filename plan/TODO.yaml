@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 9
-    tasks_added: 21
+    tasks_added: 22
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -590,5 +590,19 @@ phases:
       slug: remediation-09
       title: Remediation Round 9
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 5
-      tasks: []
+      tasks:
+        - number: 1
+          slug: scope-oidc-providers-read-in-host-only-docs
+          title: Scope The oidc_providers Read In The Host-Only Party Write Docs
+          path: phase-16-remediation-09/001-scope-oidc-providers-read-in-host-only-docs.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - XBbL
+          git:
+            branch: null
+            commit: []
+            merge: null
