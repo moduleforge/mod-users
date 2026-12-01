@@ -19,25 +19,6 @@ items:
           The new shapePaths function was inserted between the doc comment 'routeSet is the METHOD path table of a composed router' and routeSet itself, so that comment now sits above shapePaths (and shapePaths' own comment follows it) while routeSet has no doc comment. Cosmetic comment misattachment; no behavior effect.
         recommendation:
           Move the routeSet comment back to directly above func routeSet, leaving shapePaths with only its own comment.
-    - title: Doc is not reachable from README.md via Mark…
-      id: Ayah
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - plan/phase:remediation-07
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/server/CLAUDE.md
-        lines: 1
-        severity: minor
-        confidence: medium
-        concerns: documentation
-        description:
-          Doc is not reachable from README.md via Markdown links (agent-instruction file, may be intentionally unlinked).
-        recommendation:
-          Link it from README.md or AGENTS.md, or confirm it is an intentionally unlinked agent file.
     - title: The party-policy routes (PartiesHandler take…
       id: 9db1
       date: "2026-12-01"
@@ -874,4 +855,15 @@ closed:
         hostile-headers set in auth_host_security_integration_test.go:915 passes
         "Host": "evil.example.test", so the test now exercises a hostile r.Host. The task
         report records that a mutation building redirect_url from r.Host made the test fail.
+      date: "2026-12-01"
+    - id: Ayah
+      title: Doc is not reachable from README.md via Mark…
+      disposition: dismissed
+      reason: |-
+        Not actionable as a reachability gap. api/server/CLAUDE.md is a 43-byte,
+        auto-generated agent-memory stub (an empty <claude-mem-context> block). It is not
+        project documentation, and linking it from README.md or AGENTS.md would add nothing
+        a reader can use. It is an agent-instruction file that is intentionally unlinked,
+        which is one of the outcomes the finding's own recommendation accepts. It predates
+        this plan (commit 17bc64ee) and this phase did not change it.
       date: "2026-12-01"
