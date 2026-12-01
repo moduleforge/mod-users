@@ -27,15 +27,6 @@ items:
         - priority:medium
         - effort:medium
       text: 'SessionService.DelegateInTx (api/internal/service/delegation.go) gates and observes a new delegated child as the profile the caller''s host token acts as when the client app admits it, but the token POST /v1/auth/handoff then issues (SessionService.ExchangeHandoff, api/internal/service/session_flows.go) acts as the landing-chain profile (factor credential default, user default, personal, only available), because mod_users.auth_challenges has no column carrying the chosen profile. A user acting as a party profile at the host can therefore land on the personal profile in the client app; the client can switch with POST /v1/session/switch. docs/mf-standards/architecture/auth-host-design.md does not specify the child''s acting profile. Recommendation: decide whether the child token should act as the host token''s profile; if so, carry the profile on the login_handoff challenge (a nullable profile column in model/migrations/sql/0100_baseline.sql) and prefer it in ExchangeHandoff when still available.'
-    - title: Ensure the host-cookie task applies Sec-Fetch
-      id: br9j
-      date: "2026-11-30"
-      tags:
-        - type:ambiguity
-        - plan/phase:auth-host-server
-        - priority:unspecified
-        - effort:unspecified
-      text: Ensure the host-cookie task applies Sec-Fetch-Site/Origin/JSON request checks on the bearer path (finding 0DuF).
     - title: 'Resolve followup x3It: static AllowCredential'
       id: LEga
       date: "2026-12-01"
@@ -571,4 +562,14 @@ closed:
       title: 'DECISION NEEDED (user): one verifier attempt'
       disposition: promoted
       ref: Lu6k
+      date: "2026-12-01"
+    - id: br9j
+      title: Ensure the host-cookie task applies Sec-Fetch
+      disposition: dismissed
+      reason: |-
+        Already fixed. host_session.go:84-88 applies the Sec-Fetch-Site/Origin/JSON checks to every
+        authorize request, including the bearer path. The test cases "authorize cross-site with a
+        bearer", "authorize same-site with a bearer", "authorize form post with a bearer" and
+        "authorize with no fetch metadata or Origin" (api/internal/handlers/session/host_session_test.go:113-117)
+        each answer 403.
       date: "2026-12-01"
