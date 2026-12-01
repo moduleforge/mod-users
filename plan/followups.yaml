@@ -3279,3 +3279,23 @@ items:
           1. Spend the code on every refused redemption: commit the consumption before returning the refusal; add a matrix step; needs security review.
           2. Keep the current behavior and document it: docs state a code refused for a gate or liveness reason is not spent; add a pinning test.
         Recommended option: Spend the code on every refused redemption.
+    - title: Not reachable from README.md through relativ…
+      id: wElF
+      date: "2026-12-01"
+      tags:
+        - type:documentation
+        - priority:low
+        - effort:small
+        - plan/phase:doc-updates
+        - plan/slug:managed-login-auth-host
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/server/CLAUDE.md
+        lines: 1
+        severity: minor
+        confidence: medium
+        concerns: documentation
+        description:
+          Not reachable from README.md through relative links (tracked markdown outside plan/ and the vendored standards tree). It is not linked from README.md, AGENTS.md or any doc reachable from them. No dangling forward links were found in any reachable doc.
+        recommendation:
+          Link it from a reachable doc (for example the project structure doc) or confirm it is a tool-config file exempt from the link chain.
