@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: 'Decision needed for the OIDC-return flow: the'
-      id: EIX7
-      date: "2026-12-01"
-      tags:
-        - type:bug
-        - plan/phase:users-gui-host-client
-        - priority:high
-        - effort:small
-      text: 'Decision needed for the OIDC-return flow: the handoff call stays credentials omit per the manager list, but the sessions-and-tokens doc says OIDC-return host sessions get their mf_host_session cookie from the handoff exchange. Under omit the host GUI OIDC return page would not store the cookie. Manager to decide, next task or backlog.'
     - title: StepUpDialog OIDC return drops query
       id: yIRg
       date: "2026-12-01"
@@ -957,4 +948,9 @@ closed:
       title: The authorize redirect is server-supplied on…
       disposition: promoted
       ref: GFA7
+      date: "2026-12-01"
+    - id: EIX7
+      title: 'Decision needed for the OIDC-return flow: the'
+      disposition: dismissed
+      reason: 'Already fixed by merge c43338e3 (phase-13 task 001): gui/src/lib/api.ts:1534-1539 auth.handoff now passes sameOriginCredentials: true, so the host GUI''s same-origin OIDC handoff stores mf_host_session; gui/src/lib/api-host.test.ts:227 lists auth.handoff in SAME_ORIGIN and :252 asserts a host-routed remote handoff omits credentials. The decision the item asked for was taken (same-origin on the host GUI); the stale "stays omit" wording in phase-5 docs and the overview is the manager''s separate amendment.'
       date: "2026-12-01"
