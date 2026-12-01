@@ -606,5 +606,6 @@ phases:
             - XBbL
           git:
             branch: plan/managed-login-auth-host-16-001
-            commit: []
+            commit:
+                - 512ddbd7ab6296140d0a8a0f69bb386864379f1e
             merge: null
