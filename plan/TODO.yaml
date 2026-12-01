@@ -141,11 +141,13 @@ phases:
           slug: singleton-managed-parity
           title: Singleton And Managed Mode Parity Tests
           path: phase-05-security-parity-and-docs/002-singleton-managed-parity.md
-          done: false
+          done: true
           tier: sonnet-high
+          digest: Managed topology, singleton parity, route surface and no-signing-key behavior tested end to end with real servers and a restricted role; static guards and GUI parity tests added; composeStack is the one composition behind every instance.
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-05-002
+            commit:
+                - 790ef4b1
             merge: null
         - number: 3
           slug: document-auth-host
