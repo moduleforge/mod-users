@@ -43,7 +43,7 @@ func TestPassesHostRequestChecks(t *testing.T) {
 				r.Header.Add(k, v)
 			}
 		}
-		if got := passesHostRequestChecks(r, testHostOrigin); got != tc.want {
+		if got := localauth.PassesHostRequestChecks(r, testHostOrigin); got != tc.want {
 			t.Errorf("%s: passes = %v, want %v", name, got, tc.want)
 		}
 	}
@@ -51,7 +51,7 @@ func TestPassesHostRequestChecks(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/authorize", nil)
 	r.Header.Set("Origin", testHostOrigin)
 	r.Header.Set("Content-Type", "application/json")
-	if passesHostRequestChecks(r, "") {
+	if localauth.PassesHostRequestChecks(r, "") {
 		t.Error("an unknown host origin accepted the Origin fallback")
 	}
 }

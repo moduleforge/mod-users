@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"mime"
 	"net/http"
 
 	"github.com/moduleforge/core-api/apiresp"
@@ -23,10 +22,6 @@ const (
 	// non-credentialed CORS bearer call that carries none).
 	gateLogout
 )
-
-// secFetchSiteHeader is the Fetch Metadata request header naming the
-// relation between the request's initiator and its target.
-const secFetchSiteHeader = "Sec-Fetch-Site"
 
 // cookieSessionKey keys the host session a host cookie resolved on the
 // request context.
@@ -58,7 +53,7 @@ func (h *SessionHandler) requireBearer(next http.Handler) http.Handler {
 // host cookie, POST /v1/session/authorize and POST /v1/session/logout, and of
 // no other route.
 //
-//  1. The request checks (passesHostRequestChecks) run first, before any
+//  1. The request checks (localauth.PassesHostRequestChecks) run first, before any
 //     authentication: on every authorize request, and on a logout request
 //     carrying the host cookie. A failure is 403 forbidden; no bearer is
 //     verified and no cookie is read.
@@ -82,7 +77,7 @@ func (h *SessionHandler) hostSessionGate(kind gateKind) func(http.Handler) http.
 			}
 			cookies := localauth.HostCookieValues(r)
 			if kind == gateAuthorize || len(cookies) > 0 {
-				if !passesHostRequestChecks(r, h.sessions.HostCookieSettings().HostOrigin) {
+				if !localauth.PassesHostRequestChecks(r, h.sessions.HostCookieSettings().HostOrigin) {
 					apiresp.WriteError(w, r, apiresp.ErrForbidden)
 					return
 				}
@@ -118,28 +113,4 @@ func (h *SessionHandler) hostSessionGate(kind gateKind) func(http.Handler) http.
 			next.ServeHTTP(w, r.WithContext(withCookieSession(r.Context(), hs)))
 		})
 	}
-}
-
-// passesHostRequestChecks reports whether r passes the host cookie's request
-// checks: the request is same-origin (Sec-Fetch-Site is exactly
-// "same-origin", or, when the header is absent, Origin equals the host's own
-// origin; an absent or "null" Origin fails) and its content type is
-// application/json. The checks fail closed: a repeated header fails.
-func passesHostRequestChecks(r *http.Request, hostOrigin string) bool {
-	if site, present := r.Header[http.CanonicalHeaderKey(secFetchSiteHeader)]; present {
-		if len(site) != 1 || site[0] != "same-origin" {
-			return false
-		}
-	} else {
-		origin := r.Header.Values("Origin")
-		if len(origin) != 1 || origin[0] == "" || origin[0] == "null" || hostOrigin == "" || origin[0] != hostOrigin {
-			return false
-		}
-	}
-	ct := r.Header.Values("Content-Type")
-	if len(ct) != 1 {
-		return false
-	}
-	mediaType, _, err := mime.ParseMediaType(ct[0])
-	return err == nil && mediaType == "application/json"
 }
