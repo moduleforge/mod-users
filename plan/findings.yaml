@@ -1,13 +1,5 @@
 version: 2
 items:
-    - title: 'auth-host-design CORS wording: unarchived'
-      id: 9sVr
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - priority:medium
-        - effort:small
-      text: docs-mf-standards architecture/auth-host-design.md says the dynamic CORS allow-list is exactly the registered client origins; it should say origins registered by an unarchived app (matching the CORS lookup and host-cookie issuance in mod-users). A future docs-mf-standards change plus pin bump; not a mod-users remediation task.
     - title: Project Markdown doc api/server/CLAUDE.md is…
       id: Xb4H
       date: "2026-12-01"
@@ -514,4 +506,9 @@ closed:
       title: The AuthorizeConfirmation schema lists accou…
       disposition: fixed
       ref: phase-12-remediation-05/002-nullable-confirmation-profile.md
+      date: "2026-12-01"
+    - id: 9sVr
+      title: 'auth-host-design CORS wording: unarchived'
+      disposition: promoted
+      ref: 9sVr
       date: "2026-12-01"
