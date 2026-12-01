@@ -23,3 +23,7 @@ This task addresses findings `SWjE` and `mJGZ` recorded in this plan's plan/find
 
 - Finding `SWjE`: a finding in this plan's plan/findings.yaml.
 - Finding `mJGZ`: a finding in this plan's plan/findings.yaml.
+
+## Status
+
+Outcome: succeeded (2026-12-01). Edited api/openapi.yaml (Authentication section) and api/internal/handlers/auth/oidc.go (stateCookieName comment). Greps return nothing; make lint and make test pass (log: .flow/validation-logs/02-lint-test.log).

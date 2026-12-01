@@ -7,11 +7,13 @@ info:
 
     ## Authentication
 
-    Bearer is the only security scheme. A sign-in answers with the token
+    Business routes authenticate with the bearer only. A sign-in answers with the token
     response (`TokenResponse`): an EdDSA access token that carries a
     server-side session, plus an opaque refresh token held per client tab.
     Every authenticated request re-checks the session (or credential) and the
-    acting profile; no route reads an authentication cookie. A client that
+    acting profile. `POST /v1/session/authorize` and `POST /v1/session/logout`
+    also read the `mf_host_session` host cookie when no bearer is presented.
+    A client that
     holds no profile after sign-in (`selection_required: true`) calls the
     refresh grant with a chosen `profile_uuid`.
 
