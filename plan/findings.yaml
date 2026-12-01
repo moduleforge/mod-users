@@ -19,25 +19,6 @@ items:
           The added sentence says the party credential authorization and confinement writes 'read mod_users.oidc_providers'. In api/internal/service/party_policy.go only PutAuthnPolicy (GetOIDCProvider when a provider is required) and partyControlled (ConfineCredential/UnconfineCredential) read oidc_providers; AuthorizeCredential/DeauthorizeCredential do not. They still write mod_users tables, so they fail on a client role anyway, but the wording overstates the oidc_providers read. Also, host-only is enforced only by DB grants, not in code: NewPartyPolicyService is wired unconditionally in cmd/server/main.go, so on a client app the routes stay mounted and a denied write surfaces as a database error (the same doc's Failure mode bullet warns this can be a 500), not a clean refusal. 'Fail closed' is accurate (no write occurs) but 'permission error' may mislead readers into expecting a 403.
         recommendation:
           Reword so the oidc_providers read is attributed only to the provider-bound policy write and the confine/unconfine path, and state that host-only rests on the client role's missing grants (routes are not unmounted in client mode), so the denied write may surface as a server error. Apply the same wording in sessions-and-tokens.md and consumer-upgrade-notes.md.
-    - title: The sentence says the party policy writes an…
-      id: cDAw
-      date: "2026-12-01"
-      tags:
-        - type:bug
-        - plan/phase:remediation-08
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: docs/architecture.md
-        lines: 79
-        severity: suggestion
-        confidence: low
-        concerns: correctness
-        description:
-          The sentence says the party policy writes and credential authorization and confinement writes all 'read mod_users.oidc_providers'. In party_policy.go the provider lookup (GetOIDCProvider, line 387) runs only when required_oidc_provider_id is set, and partyControlled joins oidc_providers (line 608). The statement is accurate for the provider-bound case but broad for all policy writes.
-        recommendation:
-          Optionally qualify with 'provider-bound' so the sentence matches the code path, as the phase title does.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
@@ -867,4 +848,13 @@ closed:
       title: The party-policy routes (PartiesHandler take…
       disposition: fixed
       ref: phase-15-remediation-08/001-document-host-only-party-policy-writes.md
+      date: "2026-12-01"
+    - id: cDAw
+      title: The sentence says the party policy writes an…
+      disposition: dismissed
+      reason: |-
+        Duplicate of XBbL: the same overbroad "read mod_users.oidc_providers"
+        clause in the same sentence of docs/architecture.md (line 71 in the source
+        file). Its optional "provider-bound" qualifier is covered by XBbL's spec
+        requirement 1.
       date: "2026-12-01"
