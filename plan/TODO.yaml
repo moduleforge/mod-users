@@ -193,6 +193,7 @@ phases:
     - number: 7
       slug: pin-readiness
       title: Release And Pin Readiness
+      diff_base: 3c53a0e19e8bf1d2f5f03ba5734a30be8b1c6bc7
       tasks:
         - number: 1
           slug: verify-pin-readiness
