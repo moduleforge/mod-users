@@ -541,6 +541,7 @@ phases:
           path: phase-14-remediation-07/004-harden-mode-parity-tests.md
           done: false
           tier: sonnet-med
+          digest: Parity check now compares nested member paths. The host-URL static test catches concatenated and constant-built reads. The exported-API scan asserts specific package reach. Both mutations were confirmed to fail the tests, then reverted.
           findings:
             - wKR9
             - uLtk
