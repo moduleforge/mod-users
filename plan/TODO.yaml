@@ -355,7 +355,8 @@ phases:
             - YTcj
           git:
             branch: plan/managed-login-auth-host-11-004
-            commit: []
+            commit:
+                - 6fd79a61
             merge: null
         - number: 5
           slug: stale-cookie-statements-in-api-reference
