@@ -129,7 +129,7 @@ phases:
           slug: security-negative-matrix
           title: Security Negative Test Matrix
           path: phase-05-security-parity-and-docs/001-security-negative-matrix.md
-          done: false
+          done: true
           tier: sonnet-high
           digest: Added a ten-group security negative matrix (TestSecurityMatrix_*) covering codes, delegation sources, audience confusion, client-credentials gate, access gate, CORS, host cookie, cascade/lifetime, restricted role, and open redirect; all pass with no source change.
           git:
