@@ -38,6 +38,11 @@ type Identity struct {
 	ImpersonatorPrincipalID int64 // 0 unless impersonating
 	IsGuest                 bool
 	EmailVerified           bool // user holds at least one verified email identifier
+	// ClientAudience is true when the token carries the audience of a
+	// registered client app (an app with a registered client origin). Such a
+	// token authenticates only on the session routes (NewRequireSessionAuth),
+	// and authorize refuses it.
+	ClientAudience bool
 }
 
 // AuthContext returns the opctx.AuthContext equivalent of id. Anonymous is

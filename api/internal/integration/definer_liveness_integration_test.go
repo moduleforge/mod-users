@@ -23,8 +23,11 @@ package integration
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -36,7 +39,44 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 )
+
+// clientAppAuthConfig loads, through config.Load, the authentication
+// configuration of a client app (remote host mode) whose own slug is slug and
+// which verifies the stack's tokens with the stack's public key: the
+// configuration a managed app's authenticator runs with. Its audience policy
+// is the pinned own audience, decided without the client-origin registry,
+// which the app's role cannot read.
+func clientAppAuthConfig(t *testing.T, slug string) config.AuthConfig {
+	t.Helper()
+	der, err := x509.MarshalPKIXPublicKey(env.signKey.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatalf("marshal public key: %v", err)
+	}
+	for k, v := range map[string]string{
+		"AUTH_HOST_URL":           "https://host.example.com",
+		"AUTH_DEFAULT_AUDIENCE":   slug,
+		"AUTH_ACCEPTED_AUDIENCES": slug,
+		"JWT_SIGNING_KEY":         "",
+		"JWT_VERIFY_PUBLIC_KEYS":  string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
+		"LOCAL_ISSUER":            integIssuer,
+		"DEPLOY_MODE":             "k8s",
+		"DB_URL":                  "postgres://user:pass@127.0.0.1:1/users",
+		"MFAPP_DATABASE_URL":      "",
+		"AUTH_PROVIDERS":          "",
+	} {
+		t.Setenv(k, v)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load client app configuration: %v", err)
+	}
+	if cfg.Auth.RemoteHost() == nil {
+		t.Fatal("the client app configuration is not in remote host mode")
+	}
+	return cfg.Auth
+}
 
 // appRoleTables are the mod_users tables a managed app's role may read.
 var appRoleTables = []string{
@@ -230,7 +270,7 @@ func TestDefinerLiveness_RestrictedAppRole(t *testing.T) {
 		if err != nil {
 			t.Fatalf("verifier: %v", err)
 		}
-		return auth.NewAuthenticator(app1, verifier, env.cfg.Auth)
+		return auth.NewAuthenticator(app1, verifier, clientAppAuthConfig(t, appSlug))
 	}(t)
 	childToken := func(t *testing.T, sessionUUID string) string {
 		t.Helper()

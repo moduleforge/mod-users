@@ -11,7 +11,7 @@ A token is a **carrier**, not an authority: it names a server-side session (`sid
 | Claim | Meaning |
 |---|---|
 | `iss` | `LOCAL_ISSUER` |
-| `aud` | The session's app slug, else `AUTH_DEFAULT_AUDIENCE` (client credentials: `AUTH_DEFAULT_AUDIENCE` or the requested app slug). A token is accepted only if `aud` is in `AUTH_ACCEPTED_AUDIENCES` or, when that is empty, is the default audience or a registered, non-archived app's slug |
+| `aud` | The session's app slug, else `AUTH_DEFAULT_AUDIENCE` (client credentials: `AUTH_DEFAULT_AUDIENCE` or the requested app slug). A token is accepted only if `aud` is in `AUTH_ACCEPTED_AUDIENCES` or, when that is empty, is the default audience or a registered, non-archived app's slug. A registered client app's audience (an app with a registered client origin) is accepted only on the `/v1/session` routes, whatever `AUTH_ACCEPTED_AUDIENCES` holds, and refused on every other route. |
 | `sub` | The principal uuid (under impersonation, the impersonated holder's) |
 | `sid` or `cid` | The session uuid, or the credential uuid for a client-credentials token. Exactly one |
 | `prof` | The acting profile uuid |

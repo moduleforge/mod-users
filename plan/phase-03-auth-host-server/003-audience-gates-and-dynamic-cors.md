@@ -50,3 +50,12 @@ architectural_impact: true
 - After the audience policy and session-route authentication.
 - After the client-credentials gates.
 - After dynamic CORS.
+
+## Status
+
+- **Outcome:** succeeded, 2026-12-01.
+- **Validation:** `make build.api`, `make test` and `make lint` pass. The integration suites (`internal/authz`, `internal/config`, `internal/integration`) pass against an ephemeral `postgres:16` container. `grep` of `server.go` shows only the static `AllowCredentials: !wildcard` line, and its comment states that the dynamic policy always sets `AllowCredentials: false`. The provenance check is clean.
+- **Affected files:** `api/internal/auth/{carrier,authenticator,identity,middleware}.go`, `api/auth/auth.go`, `api/internal/service/session_flows.go`, `api/internal/handlers/session/{authorize,handler}.go`, `api/internal/server/{server,client_cors}.go`, `api/server/server.go`, `api/internal/config/{config,client_origins}.go`, `api/config/config.go`, `api/cmd/server/main.go`, `moduleforge.module.yaml`, `api/openapi.yaml`, plus doc drift fixes in `AGENTS.md`, `README.md`, `.env.example`, `docs/architecture.md`, `docs/architecture/sessions-and-tokens.md`, `docs/jwt-eddsa.md`, `docs/mod-users-spec.md` and `docs/consumer-upgrade-notes.md`. Tests: `api/internal/auth/{carrier,authenticator,app_gate}_test.go`, `api/internal/server/client_cors_test.go`, `api/internal/config/client_origins_test.go`, `api/internal/handlers/session/authorize_test.go`, `api/internal/integration/{audience_gates,delegation,definer_liveness,harness}_integration_test.go`, `api/internal/service/sessionless_contexts_test.go`.
+- **Session-route seam:** a new manifest middleware, `requireSessionAuth` (`auth.NewRequireSessionAuth`, re-exported in the `api/auth` facade), is mounted on `/v1/session`. The authorize handler refuses an Identity marked `ClientAudience` with 403 `users.delegation_not_allowed`.
+- **CORS seam:** `server.New(cfg)` reads a client-origin lookup from `cfg` (`cfg.SetClientOriginLookup`). The module manifest adds a hook, `clientOriginLookup`, that calls `server.NewClientOriginLookup(pool)` and registers the result on `cfg`. It runs before `server.New`. Consumers regenerate with mfgen and edit no generated code. The hook uses the `server` alias, which every app manifest already imports. The lookup is uncached: one indexed `EXISTS` query on `app_client_origins.origin` per cross-origin request that the registry decides.
+- **Not done here:** the wording of `docs/cors.md` is left to the docs task, as this task document says.

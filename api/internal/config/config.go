@@ -305,6 +305,10 @@ type Config struct {
 	OTel       OTelConfig
 	Onboarding OnboardingConfig
 	DeployMode DeployMode
+
+	// clientOrigins is the registered client-origin lookup of the dynamic
+	// CORS policy. Read it only through ClientOriginLookup.
+	clientOrigins ClientOriginLookup
 }
 
 // Load reads configuration from environment variables, applies

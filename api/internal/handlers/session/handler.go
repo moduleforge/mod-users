@@ -2,7 +2,9 @@
 // the caller's own session, profile switch, fork (a refresh lineage for a new
 // tab), step-up, logout, and authorize (delegating the caller's host session
 // to a registered client app). Every route requires an authenticated session
-// (mount the group behind auth.NewRequireAuth).
+// (mount the group behind auth.NewRequireSessionAuth, which also accepts a
+// registered client app's audience). Every handler acts on the caller's own
+// session (Identity.SessionID) only; no route takes another session's id.
 package session
 
 import (
@@ -43,7 +45,7 @@ type StepUpStarter interface {
 }
 
 // RegisterSessionRoutes mounts the /v1/session routes onto r. The caller
-// applies the authentication middleware (auth.NewRequireAuth) first. stepUp
+// applies the authentication middleware (auth.NewRequireSessionAuth) first. stepUp
 // serves the OIDC step-up start and may be nil (an untyped nil) when OIDC is
 // not wired, in which case that route is not mounted.
 //

@@ -536,7 +536,7 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 	r := chi.NewRouter()
 	r.Route("/v1/auth", func(r chi.Router) { authhandlers.RegisterRoutes(r, authH, oidcH) })
 	r.Route("/v1/session", func(r chi.Router) {
-		r.Use(requireAuth)
+		r.Use(auth.NewRequireSessionAuth(authn))
 		session.RegisterSessionRoutes(r, session.NewSessionHandler(sessions, nil), nil)
 		r.Post("/step-up/oidc/{provider}/start", oidcH.StepUpStart)
 	})

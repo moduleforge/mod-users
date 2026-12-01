@@ -502,8 +502,11 @@ provides:
       register: handlers.RegisterBootstrapRoutes
 
     # /v1/session — current session, switch, fork, step-up (password, email
-    # code, OIDC), logout and authorize. Every route is bearer-authenticated.
-    # register_args supplies the OIDC handler for the step-up start.
+    # code, OIDC), logout and authorize. Every route is bearer-authenticated
+    # through requireSessionAuth, which also accepts a registered client app's
+    # audience (acting only on that token's own session); authorize refuses
+    # such a token. register_args supplies the OIDC handler for the step-up
+    # start.
     - prefix: /v1/session
       handler: sessionHandler
       register: handlers.RegisterSessionRoutes
@@ -511,7 +514,7 @@ provides:
         - service:oidcHandler
       middleware:
         - requireOIDCConfirmed
-        - requireAuth
+        - requireSessionAuth
 
     # /v1/impersonations — start (POST /), renew (POST /current/renew) and end
     # (DELETE /current) an impersonation session. Authorization is enforced at
@@ -573,6 +576,15 @@ provides:
       args:
         - service:authenticator
 
+    # requireSessionAuth is requireAuth for the /v1/session prefix: on an
+    # authorization host it also accepts a bearer whose audience is a
+    # registered client app (an app with a registered client origin), which
+    # every other prefix refuses.
+    - name: requireSessionAuth
+      constructor: auth.NewRequireSessionAuth
+      args:
+        - service:authenticator
+
     # requireVerifiedEmail gates routes to accounts with completed email verification.
     # NewRequireVerifiedEmail() returns RequireVerifiedEmail as a chi.Middleware value.
     - name: requireVerifiedEmail
@@ -613,6 +625,23 @@ provides:
       args:
         - service:authenticator
         - service:anonymousActor
+
+# hooks: a module hook builds one value and hands it to already-constructed
+# values through setter calls, before the router is built
+# (docs-mf-standards manifest-spec.md, "hooks").
+hooks:
+  # clientOriginLookup is the registered client-origin lookup of the host's
+  # dynamic CORS policy (mod_users.app_client_origins, one indexed probe per
+  # cross-origin request). server.New(cfg) reads it from cfg, so it is set on
+  # cfg here, before the router is built; a client app (AUTH_HOST_URL set)
+  # ignores it. The server alias is the mod-users api/server package every
+  # composing app already imports for server.New.
+  clientOriginLookup:
+    symbol: server.NewClientOriginLookup
+    args:
+      - infra:pool
+    registeredOn:
+      - method:cfg.SetClientOriginLookup
 
 requires:
   services:

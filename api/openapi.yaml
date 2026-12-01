@@ -15,6 +15,14 @@ info:
     holds no profile after sign-in (`selection_required: true`) calls the
     refresh grant with a chosen `profile_uuid`.
 
+    A token whose audience (`aud`) is a registered client app (an app with a
+    registered client origin) authenticates only on the `/v1/session` routes,
+    where it acts on its own session; `POST /v1/session/authorize` refuses it
+    (403 `users.delegation_not_allowed`) and every other route answers 401
+    `unauthorized`. Browsers at a registered client origin may call
+    `POST /v1/auth/token`, `POST /v1/auth/handoff` and the `/v1/session` routes
+    other than authorize cross-origin, without credentials.
+
     ## Error precedence
 
     Routes that mount `RequireAuth` answer in this order: 401 (no live
@@ -1994,7 +2002,12 @@ paths:
         `grant_type` `client_credentials` (with `client_id`, `client_secret`, optional
         `profile_uuid` and `app`) issues an access token for an API key, with no
         session and no refresh token. Bad credentials are 401
-        `users.invalid_credentials`.
+        `users.invalid_credentials`. With `app`, the token's audience is that app's
+        slug and, when the app is invite-only, the app's `login` grant is checked for
+        the acting profile before the token is issued (403
+        `users.app_login_not_granted`, or 409 `users.step_up_required`); the same
+        check runs again on every request the token makes. Without `app` the token
+        carries the default audience.
       tags: [Auth]
       operationId: token
       security: []
@@ -2017,6 +2030,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/StepUpRequired"
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 
