@@ -91,11 +91,14 @@ func clientAppConfigFor(t *testing.T, slug, hostURL string) *config.Config {
 	return cfg
 }
 
-// appRoleTables are the mod_users tables a managed app's role may read.
+// appRoleTables are the mod_users tables a managed app's role may read. It
+// holds no grant on oidc_providers (a client app reads no provider row, so no
+// client secret) or app_client_origins (a client app decides its audience
+// without the client-origin registry).
 var appRoleTables = []string{
 	"users", "user_identifiers", "credential_kinds", "credentials", "cred_oidc",
 	"party_authn_policies", "credential_party_authorizations",
-	"oidc_config", "oidc_providers", "app_client_origins",
+	"oidc_config",
 }
 
 // definerEntryPoints are the mod_users functions a composing host grants

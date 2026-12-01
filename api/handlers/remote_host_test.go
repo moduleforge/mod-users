@@ -7,6 +7,7 @@ package handlers_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	pubauth "github.com/moduleforge/mod-users/api/auth"
 	pubconfig "github.com/moduleforge/mod-users/api/config"
 	"github.com/moduleforge/mod-users/api/handlers"
 	"github.com/moduleforge/mod-users/api/handlers/authhandlers"
@@ -126,6 +128,60 @@ func TestEnsureSetupTokenAndPrintIsANoOpOnAClientApp(t *testing.T) {
 				t.Error("a setup token hash was stored on a client app")
 			}
 		})
+	}
+}
+
+// providerReadRefusingQuerier is a fakeQuerier whose oidc_providers read fails,
+// as it does for a client app's database role, and counts the attempts.
+type providerReadRefusingQuerier struct {
+	*fakeQuerier
+	reads int
+}
+
+func (q *providerReadRefusingQuerier) ListOIDCProviders(context.Context) ([]db.ListOIDCProvidersRow, error) {
+	q.reads++
+	return nil, errors.New("permission denied for table oidc_providers")
+}
+
+// A client app's boot (RefreshState, then ApplyDBOverridesToOAuth) reads no
+// oidc_providers row, so it succeeds for a role that cannot read the table,
+// while the same boot of an authorization host reads it.
+func TestClientAppBootReadsNoOIDCProviderRow(t *testing.T) {
+	t.Parallel()
+	remote := &pubconfig.RemoteHost{APIBaseURL: "https://host.example.com", ClientID: "app-todo"}
+	oauth, err := pubauth.NewOAuth(context.Background(), &pubconfig.Config{
+		LocalAuth: pubconfig.LocalAuthConfig{JWTSecret: "test-secret-at-least-32-bytes-xx"},
+	})
+	if err != nil {
+		t.Fatalf("NewOAuth: %v", err)
+	}
+	q := &providerReadRefusingQuerier{fakeQuerier: newFakeQuerier(db.GetOIDCConfigRow{ID: 1})}
+	h := inner.NewOIDCConfigHandler(inner.OIDCConfigDeps{
+		Queries:      q,
+		OAuth:        oauth,
+		EnvRegistry:  pubconfig.ProviderRegistry{},
+		TokenDisplay: pubconfig.TokenDisplayStderr,
+		Remote:       remote,
+	})
+	if err := h.RefreshState(context.Background()); err != nil {
+		t.Fatalf("RefreshState on a client app: %v", err)
+	}
+	if err := h.ApplyDBOverridesToOAuth(context.Background()); err != nil {
+		t.Fatalf("ApplyDBOverridesToOAuth on a client app: %v", err)
+	}
+	if q.reads != 0 {
+		t.Errorf("a client app's boot read oidc_providers %d times, want 0", q.reads)
+	}
+
+	hostQ := &providerReadRefusingQuerier{fakeQuerier: newFakeQuerier(db.GetOIDCConfigRow{ID: 1})}
+	host := inner.NewOIDCConfigHandler(inner.OIDCConfigDeps{
+		Queries:      hostQ,
+		OAuth:        oauth,
+		EnvRegistry:  pubconfig.ProviderRegistry{},
+		TokenDisplay: pubconfig.TokenDisplayStderr,
+	})
+	if err := host.RefreshState(context.Background()); err == nil || hostQ.reads != 1 {
+		t.Errorf("RefreshState on a host = %v after %d oidc_providers reads, want the read's error after 1", err, hostQ.reads)
 	}
 }
 
