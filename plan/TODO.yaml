@@ -527,6 +527,7 @@ phases:
           path: phase-14-remediation-07/003-readme-cors-authorize-exclusion.md
           done: false
           tier: sonnet-low
+          digest: Added "except `POST /v1/session/authorize`" to the two README client-origin CORS sentences; no surprises.
           findings:
             - peqg
           git:
