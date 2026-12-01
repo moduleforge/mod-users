@@ -24,3 +24,7 @@ The work targets plan branch `plan/managed-login-auth-host` and lands through th
 ## References
 
 - Finding 9db1 in this plan's `plan/findings.yaml` (type: security, file `api/internal/service/party_policy.go`): the party-policy routes read `mod_users.oidc_providers` through `PutPolicy` (when `required_oidc_provider_id` is set) and through `partyControlled`, and the client-app grant docs do not note these two paths. The finding recommends documenting the provider-bound policy and credential-authorization writes as host-only, with no grant change.
+
+## Status
+
+Outcome: succeeded (2026-12-01). The host-only statement is added to the client-app grant passages in docs/architecture.md, docs/architecture/sessions-and-tokens.md and docs/consumer-upgrade-notes.md; the "reads no oidc_providers row" sentences are scoped to the session-token path so they agree. History-phrase grep on added lines: no matches. Link-chain check: no such target exists in the project; no links were added.
