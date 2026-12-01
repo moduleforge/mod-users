@@ -114,6 +114,7 @@ phases:
           path: phase-04-users-gui-host-client/002-authorize-and-callback-pages.md
           done: false
           tier: sonnet-high
+          digest: 'Task 002 authorize and callback pages implemented: AuthorizePage two-step cookie confirmation with server-only redirect, AuthCallbackPage with state check and fragment scrub, routes, usersGuiPages helper, stories, README sections, tests. make build.gui, lint and 630 bun tests passed. Filed finding yIRg (StepUpDialog OIDC factor drops the authorize query) is recorded in the plan store.'
           git:
             branch: null
             commit: []
