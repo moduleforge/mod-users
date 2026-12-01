@@ -136,7 +136,7 @@ phases:
             branch: plan/managed-login-auth-host-05-001
             commit:
                 - bd2584d4
-            merge: null
+            merge: c2cff2468b1603976b69153f84b58369dd1c0cd0
         - number: 2
           slug: singleton-managed-parity
           title: Singleton And Managed Mode Parity Tests
