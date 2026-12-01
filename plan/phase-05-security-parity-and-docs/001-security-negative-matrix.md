@@ -41,3 +41,12 @@ New file(s) in `api/internal/integration` (for example `auth_host_security_integ
 - After the code and delegation-source cases.
 - After audience, client-credentials and access cases.
 - After CORS, cookie, cascade, restricted-role and redirect cases.
+
+## Status
+
+Outcome: succeeded (2026-12-01).
+
+- Added `api/internal/integration/auth_host_security_integration_test.go`: ten `TestSecurityMatrix_*` tests, one per requirement group, each subtest naming its threat.
+- Validation: the new suite passes; `./internal/authz/...`, `./internal/config/...` and `./internal/integration/...` pass with `-tags=integration` against an ephemeral `postgres:16` (removed afterwards); `make test` and `make lint` pass.
+- Tests assert current behavior: a failed PKCE verifier consumes the code, impersonation and delegated-child sources answer `users.delegation_not_allowed`, the CORS cases run through `server.New` with the registry over the stack's database, and the cookie cases use the cookie-path request checks and confirmation step.
+- No defect found; no source change outside the new test file.
