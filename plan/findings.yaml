@@ -33,8 +33,8 @@ items:
       tags:
         - type:conflict
         - plan/phase:auth-host-server
-        - priority:unspecified
-        - effort:unspecified
+        - priority:medium
+        - effort:small
       text: docs/mf-standards/architecture/auth-host-design.md (Authorize errors) gives every no-host-session refusal of POST /v1/session/authorize as 401 error.code unauthenticated, including a bearer that fails verification. The host cookie gate (api/internal/handlers/session/host_session.go) answers unauthenticated for no bearer and no cookie, more than one cookie, and a dead cookie, but a presented bearer that fails goes through auth.NewRequireSessionAuth, whose writeAuthError (api/internal/auth/middleware.go) answers error.code unauthorized, users.session_revoked or users.profile_unavailable. Decide whether authorize maps those to unauthenticated or the contract admits the shared middleware codes.
     - title: If the manifest change is to be checked, rege
       id: Uael
