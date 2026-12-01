@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: StepUpDialog OIDC return drops query
-      id: yIRg
-      date: "2026-12-01"
-      tags:
-        - type:bug
-        - plan/phase:users-gui-host-client
-        - priority:medium
-        - effort:small
-      text: StepUpDialog.startProvider (gui/src/components/step-up-dialog.tsx) passes only window.location.pathname as the return path of the provider step-up, so the query string is lost. When AuthorizePage (gui/src/components/authorize-page.tsx) opens the dialog and the user picks an OIDC provider, the tab returns to the authorize path with no client_id, code_challenge or state and AuthorizePage shows the invalid-link error; the password and email-code factors are unaffected. Consider passing pathname plus search (validated with isSafeReturnPath) as the return path.
     - title: auth.handoff does not set sameOriginCredenti…
       id: p43r
       date: "2026-12-01"
@@ -953,4 +944,9 @@ closed:
       title: 'Decision needed for the OIDC-return flow: the'
       disposition: dismissed
       reason: 'Already fixed by merge c43338e3 (phase-13 task 001): gui/src/lib/api.ts:1534-1539 auth.handoff now passes sameOriginCredentials: true, so the host GUI''s same-origin OIDC handoff stores mf_host_session; gui/src/lib/api-host.test.ts:227 lists auth.handoff in SAME_ORIGIN and :252 asserts a host-routed remote handoff omits credentials. The decision the item asked for was taken (same-origin on the host GUI); the stale "stays omit" wording in phase-5 docs and the overview is the manager''s separate amendment.'
+      date: "2026-12-01"
+    - id: yIRg
+      title: StepUpDialog OIDC return drops query
+      disposition: dismissed
+      reason: 'Already fixed by merge 00b7f847 (phase-13 task 002): gui/src/components/step-up-dialog.tsx:212-215 builds the return path as window.location.pathname + window.location.search and passes it only when isSafeReturnPath holds; step-up-dialog.test.tsx:170 covers the /auth/authorize?client_id=...&state=s case.'
       date: "2026-12-01"
