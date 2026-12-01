@@ -2,7 +2,7 @@ slug: managed-login-auth-host
 version: 1
 title: ""
 remediation:
-    rounds: 4
+    rounds: 5
     tasks_added: 11
 phases:
     - number: 2
@@ -387,3 +387,9 @@ phases:
             commit:
                 - db780a47
             merge: 973d0a47c1e33929f80b8c5bab2d74d97cb2120c
+    - number: 12
+      slug: remediation-05
+      title: Remediation Round 5
+      kind: remediation
+      remediates_phase: 3
+      tasks: []
