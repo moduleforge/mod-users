@@ -10,7 +10,7 @@ The model the docs must state:
 
 - The auth host sets a **host session cookie** so single sign-on is durable across all managed apps: a user signs in once at the host; opening any managed app, in any tab or after every host tab is closed, produces that app's delegated child session with no re-login.
 - The cookie is read **only by the host's authorize and logout endpoints**, per the contract doc at `./mf-standards/architecture/auth-host-design.md` (relative to `docs/`). It resolves only to the live host session and never yields an access token.
-- **Business API routes authenticate with bearer access tokens** only, held per tab in `sessionStorage` and sent as `Authorization: Bearer`. The per-tab storage rule and `credentials: 'omit'` on token, refresh, handoff and session calls to client-app and host APIs stay as documented; the host GUI's authorize and logout calls are same-origin requests that send the cookie (`credentials: 'same-origin'`).
+- **Business API routes authenticate with bearer access tokens** only, held per tab in `sessionStorage` and sent as `Authorization: Bearer`. The per-tab storage rule and `credentials: 'omit'` on token, refresh and session calls to client-app and host APIs, and on handoff calls that are host-routed or cross-origin (remote-mode client apps), stay as documented; the host GUI's authorize, logout and handoff calls (handoff when the host is the local app, so the browser stores the `mf_host_session` cookie set by the exchange) are same-origin requests (`credentials: 'same-origin'`).
 - The `oidc_state` cookie remains an anti-forgery state cookie of the OIDC redirect flow, and the two OIDC start POSTs keep their documented `credentials: 'include'`.
 
 ## Requirements
