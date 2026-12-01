@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 7
-    tasks_added: 17
+    tasks_added: 18
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -485,7 +485,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 2
+      tasks_added: 3
       remediates_phase: 5
       tasks:
         - number: 1
@@ -512,6 +512,18 @@ phases:
           findings:
             - ZV8V
             - Sg8t
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 3
+          slug: readme-cors-authorize-exclusion
+          title: State The Authorize Exclusion In README Client-Origin CORS Sentences
+          path: phase-14-remediation-07/003-readme-cors-authorize-exclusion.md
+          done: false
+          tier: sonnet-low
+          findings:
+            - peqg
           git:
             branch: null
             commit: []
