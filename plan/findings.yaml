@@ -24,8 +24,8 @@ items:
       tags:
         - type:enhancement
         - plan/phase:auth-host-server
-        - priority:unspecified
-        - effort:unspecified
+        - priority:medium
+        - effort:medium
       text: 'SessionService.DelegateInTx (api/internal/service/delegation.go) gates and observes a new delegated child as the profile the caller''s host token acts as when the client app admits it, but the token POST /v1/auth/handoff then issues (SessionService.ExchangeHandoff, api/internal/service/session_flows.go) acts as the landing-chain profile (factor credential default, user default, personal, only available), because mod_users.auth_challenges has no column carrying the chosen profile. A user acting as a party profile at the host can therefore land on the personal profile in the client app; the client can switch with POST /v1/session/switch. docs/mf-standards/architecture/auth-host-design.md does not specify the child''s acting profile. Recommendation: decide whether the child token should act as the host token''s profile; if so, carry the profile on the login_handoff challenge (a nullable profile column in model/migrations/sql/0100_baseline.sql) and prefer it in ExchangeHandoff when still available.'
     - title: 'DECISION NEEDED (user): one verifier attempt'
       id: Lu6k
