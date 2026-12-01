@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Impersonation start from delegated child
-      id: eVOk
-      date: "2026-11-30"
-      tags:
-        - type:security
-        - plan/phase:auth-host-server
-        - priority:medium
-        - effort:small
-      text: 'ImpersonationService.Start (api/internal/service/impersonation.go) accepts a caller session that is a delegated child (sessions.parent_session_id set). The impersonation child it creates has app_id NULL, so its token carries the host''s default audience: a client-app token (aud = the client app slug) that reaches POST /v1/impersonations at the host can yield a host-audience session, which docs/mf-standards/architecture/auth-host-design.md forbids ("no route yields a host-audience session from a client-audience or delegated source token"). It needs the impersonate grant and a fresh auth_time, and the audience gate that refuses client audiences outside /v1/session/* closes the route, but the service itself does not refuse it, and the mod_users.sessions_check_invariants trigger allows an impersonation whose impersonator_session_id is a delegated child. Recommendation: refuse in Start with ErrImpersonationNotAllowed when the caller''s session has a parent_session_id (and optionally add the invariant to the trigger), with an integration test.'
     - title: The /v1/session authentication wiring is des…
       id: RcYc
       date: "2026-12-01"
@@ -583,4 +574,16 @@ closed:
       title: Authorize 401 error code
       disposition: promoted
       ref: plVm
+      date: "2026-12-01"
+    - id: eVOk
+      title: Impersonation start from delegated child
+      disposition: dismissed
+      reason: |-
+        Already fixed by merge 364cf9cf (phase-11 task 002). api/internal/service/impersonation.go:184
+        now refuses with ErrImpersonationNotAllowed when the caller's session has
+        ImpersonatorSessionID or ParentSessionID set. The sessions invariant trigger in
+        model/migrations/sql/0100_baseline.sql raises MF101 when impersonator_session_id names a
+        session with parent_session_id set ("is a delegated child and cannot start an impersonation").
+        Integration test: TestImpersonation_DelegatedChildCannotStart
+        (api/internal/integration/refusals_integration_test.go:23). docs/architecture.md MF101 bullet updated.
       date: "2026-12-01"
