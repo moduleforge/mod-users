@@ -3003,3 +3003,13 @@ items:
         - plan/phase:auth-host-server
         - plan/slug:managed-login-auth-host
       text: 'DECISION NEEDED (user): one verifier attempt at POST /v1/auth/handoff. Contract auth-host-design.md says a failed PKCE check consumes the code; task doc Requirement 5 and phase 5 matrix say a wrong verifier does not spend the code. Agent implemented the contract rule. Confirm or reverse, and reconcile phase 5 wording.'
+    - title: Host GUI credentials mode
+      id: NvSO
+      date: "2026-12-01"
+      tags:
+        - type:bug
+        - priority:high
+        - effort:medium
+        - plan/phase:auth-host-server
+        - plan/slug:managed-login-auth-host
+      text: 'The users-gui API client sends every request with credentials: ''omit'' (gui/src/lib), so a browser neither stores the mf_host_session Set-Cookie the host''s sign-in responses carry (POST /v1/auth/login, /register, /email-code/verify, /anonymous, /handoff, /v1/bootstrap) nor sends the cookie to POST /v1/session/authorize and POST /v1/session/logout. On the host GUI''s own origin those calls must use credentials: ''same-origin'' and send Content-Type: application/json (logout included, since a cookie-carrying logout must pass the JSON request check), as docs/architecture/sessions-and-tokens.md "The host cookie" and "Client contract" describe. Without it the cookie-path single sign-on never engages.'
