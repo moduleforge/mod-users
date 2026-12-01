@@ -123,6 +123,7 @@ phases:
     - number: 5
       slug: security-parity-and-docs
       title: Security Tests, Mode Parity And Docs
+      diff_base: 4418a9ab6bab39b5d238ab53a75159e1a92a6f09
       tasks:
         - number: 1
           slug: security-negative-matrix
