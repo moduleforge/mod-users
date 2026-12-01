@@ -25,3 +25,7 @@ This task addresses findings `RcYc` and `YTcj` recorded in this plan's plan/find
 
 - Finding `RcYc`: a finding in this plan's plan/findings.yaml.
 - Finding `YTcj`: a finding in this plan's plan/findings.yaml.
+
+## Status
+
+succeeded, 2026-12-01. Updated docs/architecture.md (API layer bullet, D20 choices 1 and 3) and docs/consumer-upgrade-notes.md (HTTP error precedence bullet, manifest route summary). Validation: requireSessionAuth now appears only in the line-145 "provides no" statement; banned-phrase grep on added lines empty; statements match the /v1/session manifest entry and RegisterSessionRoutes; plan-links section empty.
