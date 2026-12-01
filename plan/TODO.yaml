@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 6
-    tasks_added: 14
+    tasks_added: 15
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -434,7 +434,7 @@ phases:
       title: Remediation Round 6
       kind: remediation
       security_review: required
-      tasks_added: 1
+      tasks_added: 2
       remediates_phase: 4
       tasks:
         - number: 1
@@ -448,6 +448,20 @@ phases:
             - cEE1
             - 4S0Z
             - EIX7
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 2
+          slug: step-up-return-preserves-query
+          title: Preserve The Page Query In The OIDC Step-Up Return Path
+          path: phase-13-remediation-06/002-step-up-return-preserves-query.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - yIRg
+            - 3Eog
+            - LQIN
           git:
             branch: null
             commit: []
