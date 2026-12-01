@@ -319,6 +319,7 @@ phases:
           path: phase-11-remediation-04/002-refuse-delegated-impersonation-and-archived-origins.md
           done: false
           tier: sonnet-high
+          digest: Start refuses delegated children (service check plus trigger backstop). The CORS origin lookup now excludes archived apps via a new baseline SQL function and a regenerated query. Two integration tests cover both, and all validation passed.
           findings:
             - eVOk
             - 0FYF
