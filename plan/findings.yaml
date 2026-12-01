@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: The new shapePaths function was inserted bet…
-      id: S9IT
-      date: "2026-12-01"
-      tags:
-        - type:style
-        - plan/phase:remediation-07
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/integration/auth_host_parity_integration_test.go
-        lines: 485-509
-        severity: minor
-        confidence: high
-        concerns: correctness
-        description:
-          The new shapePaths function was inserted between the doc comment 'routeSet is the METHOD path table of a composed router' and routeSet itself, so that comment now sits above shapePaths (and shapePaths' own comment follows it) while routeSet has no doc comment. Cosmetic comment misattachment; no behavior effect.
-        recommendation:
-          Move the routeSet comment back to directly above func routeSet, leaving shapePaths with only its own comment.
     - title: The party-policy routes (PartiesHandler take…
       id: 9db1
       date: "2026-12-01"
@@ -895,4 +876,9 @@ closed:
         and docs/mf-standards/README.md cannot be edited from mod-users; any linking change
         belongs upstream. This phase did not change these files, and they are unrelated to
         this plan's goals.
+      date: "2026-12-01"
+    - id: S9IT
+      title: The new shapePaths function was inserted bet…
+      disposition: fixed
+      ref: phase-15-remediation-08/002-reattach-routeset-doc-comment.md
       date: "2026-12-01"
