@@ -582,6 +582,6 @@ phases:
           findings:
             - S9IT
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-15-002
             commit: []
             merge: null
