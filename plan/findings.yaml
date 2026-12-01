@@ -9,15 +9,6 @@ items:
         - priority:low
         - effort:small
       text: 'Baseline vs binding decision: the binding decision says access_row_permitted is REVOKEd from PUBLIC, but 0100_baseline.sql revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted is an INVOKER wrapper with no REVOKE. Docs state the revoke for the two DEFINER functions and an explicit EXECUTE grant for all three. Reconcile whether the baseline should also revoke the wrapper.'
-    - title: docs/mf-standards is an uninitialized submodu
-      id: ldCf
-      date: "2026-12-01"
-      tags:
-        - type:ambiguity
-        - plan/phase:security-parity-and-docs
-        - priority:unspecified
-        - effort:unspecified
-      text: docs/mf-standards is an uninitialized submodule in this worktree, so the new links to ./mf-standards/architecture/auth-host-design.md cannot be resolved by the link checker here; existing mf-standards links are broken the same way.
     - title: The host MFManager must pin its own AUTH_ACCE
       id: AiQ2
       date: "2026-12-01"
@@ -910,4 +901,14 @@ closed:
       title: Pre-existing golangci-lint issues under the i
       disposition: promoted
       ref: tEOc
+      date: "2026-12-01"
+    - id: ldCf
+      title: docs/mf-standards is an uninitialized submodu
+      disposition: dismissed
+      reason: |-
+        Stale. docs/mf-standards is initialized in the plan worktree at pin 4ce3e3d, and
+        docs/mf-standards/architecture/auth-host-design.md exists there, so the links
+        resolve. The item came from an uninitialized task worktree, and the main checkout's
+        older pin is only a pin-ordering difference that disappears when the branch merges.
+        Pin SHAs are never hand-edited.
       date: "2026-12-01"
