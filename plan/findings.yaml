@@ -4,10 +4,10 @@ items:
       id: U6fN
       date: "2026-12-01"
       tags:
-        - type:ambiguity
+        - type:documentation
         - plan/phase:security-parity-and-docs
-        - priority:unspecified
-        - effort:unspecified
+        - priority:low
+        - effort:small
       text: 'Baseline vs binding decision: the binding decision says access_row_permitted is REVOKEd from PUBLIC, but 0100_baseline.sql revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted is an INVOKER wrapper with no REVOKE. Docs state the revoke for the two DEFINER functions and an explicit EXECUTE grant for all three. Reconcile whether the baseline should also revoke the wrapper.'
     - title: docs/mf-standards is an uninitialized submodu
       id: ldCf
