@@ -30,3 +30,7 @@ security_review: required
 - Finding cEE1: a finding in this plan's `plan/findings.yaml`.
 - Finding 4S0Z: a finding in this plan's `plan/findings.yaml`.
 - Finding EIX7: a finding in this plan's `plan/findings.yaml`.
+
+## Status
+
+succeeded, 2026-12-01. `auth.handoff` passes `sameOriginCredentials: true`; comments in `gui/src/lib/api.ts` and the auth-call list in `gui/README.md` name the handoff. `gui/src/lib/api-host.test.ts` moves `auth.handoff` to the same-origin list and adds a remote-mode omit test. `make test.unit.gui` (631 pass) and `make lint.gui` pass; the banned-word grep on edited lines is empty. Security review: no `include`, no cross-origin or host-routed credentials, guard in `execute()` unchanged.
