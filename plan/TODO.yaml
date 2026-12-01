@@ -534,7 +534,7 @@ phases:
             branch: plan/managed-login-auth-host-14-003
             commit:
                 - 256ca5da
-            merge: null
+            merge: 3712b1ab33e584933263001b05208dc91fd96d16
         - number: 4
           slug: harden-mode-parity-tests
           title: Strengthen Session Parity And Host-Mode Static Tests
