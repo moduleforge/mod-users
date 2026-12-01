@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 4
-    tasks_added: 6
+    tasks_added: 7
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -295,7 +295,7 @@ phases:
       title: Remediation Round 4
       kind: remediation
       security_review: required
-      tasks_added: 1
+      tasks_added: 2
       remediates_phase: 3
       tasks:
         - number: 1
@@ -306,6 +306,19 @@ phases:
           tier: opus-med
           findings:
             - eETZ
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 2
+          slug: refuse-delegated-impersonation-and-archived-origins
+          title: Refuse Impersonation From Delegated Sessions And CORS For Archived Apps
+          path: phase-11-remediation-04/002-refuse-delegated-impersonation-and-archived-origins.md
+          done: false
+          tier: sonnet-high
+          findings:
+            - eVOk
+            - 0FYF
           git:
             branch: null
             commit: []
