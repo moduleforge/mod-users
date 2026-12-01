@@ -42,20 +42,33 @@ import (
 	"github.com/moduleforge/mod-users/api/internal/config"
 )
 
-// clientAppAuthConfig loads, through config.Load, the authentication
-// configuration of a client app (remote host mode) whose own slug is slug and
-// which verifies the stack's tokens with the stack's public key: the
-// configuration a managed app's authenticator runs with. Its audience policy
-// is the pinned own audience, decided without the client-origin registry,
-// which the app's role cannot read.
+// clientAppAuthConfig is the authentication configuration of clientAppConfig.
 func clientAppAuthConfig(t *testing.T, slug string) config.AuthConfig {
+	t.Helper()
+	return clientAppConfig(t, slug).Auth
+}
+
+// clientAppConfig loads, through config.Load, the configuration of a client
+// app (remote host mode) whose own slug is slug and which verifies the
+// stack's tokens with the stack's public key and holds no signing key: the
+// configuration a managed app runs with. Its audience policy is the pinned own
+// audience, decided without the client-origin registry, which the app's role
+// cannot read.
+func clientAppConfig(t *testing.T, slug string) *config.Config {
+	t.Helper()
+	return clientAppConfigFor(t, slug, "https://host.example.com")
+}
+
+// clientAppConfigFor is clientAppConfig for a client app whose authorization
+// host is the origin hostURL.
+func clientAppConfigFor(t *testing.T, slug, hostURL string) *config.Config {
 	t.Helper()
 	der, err := x509.MarshalPKIXPublicKey(env.signKey.Public().(ed25519.PublicKey))
 	if err != nil {
 		t.Fatalf("marshal public key: %v", err)
 	}
 	for k, v := range map[string]string{
-		"AUTH_HOST_URL":           "https://host.example.com",
+		"AUTH_HOST_URL":           hostURL,
 		"AUTH_DEFAULT_AUDIENCE":   slug,
 		"AUTH_ACCEPTED_AUDIENCES": slug,
 		"JWT_SIGNING_KEY":         "",
@@ -75,13 +88,14 @@ func clientAppAuthConfig(t *testing.T, slug string) config.AuthConfig {
 	if cfg.Auth.RemoteHost() == nil {
 		t.Fatal("the client app configuration is not in remote host mode")
 	}
-	return cfg.Auth
+	return cfg
 }
 
 // appRoleTables are the mod_users tables a managed app's role may read.
 var appRoleTables = []string{
 	"users", "user_identifiers", "credential_kinds", "credentials", "cred_oidc",
 	"party_authn_policies", "credential_party_authorizations",
+	"oidc_config", "oidc_providers", "app_client_origins",
 }
 
 // definerEntryPoints are the mod_users functions a composing host grants
@@ -99,6 +113,13 @@ var definerEntryPoints = []string{
 // without it the role holds USAGE on mod_users and no EXECUTE grant at all.
 // The role and its privileges are removed when the test ends.
 func newRestrictedAppPool(t *testing.T, grantExecute bool) *pgxpool.Pool {
+	t.Helper()
+	return newRestrictedAppPoolTraced(t, grantExecute, nil)
+}
+
+// newRestrictedAppPoolTraced is newRestrictedAppPool with tracer, when not
+// nil, observing every statement the pool runs.
+func newRestrictedAppPoolTraced(t *testing.T, grantExecute bool, tracer pgx.QueryTracer) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
 	suffix := make([]byte, 8)
@@ -147,7 +168,14 @@ func newRestrictedAppPool(t *testing.T, grantExecute bool) *pgxpool.Pool {
 	}
 
 	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", role, password, resolveHost(), resolvePort(), integDB)
-	pool, err := pgxpool.New(ctx, dsn)
+	poolCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse restricted pool DSN: %v", err)
+	}
+	if tracer != nil {
+		poolCfg.ConnConfig.Tracer = tracer
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		t.Fatalf("open restricted pool: %v", err)
 	}

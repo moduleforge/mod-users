@@ -461,7 +461,19 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 	if err != nil {
 		return nil, err
 	}
-	cfg := testConfig(key)
+	return composeStack(ctx, pool, testConfig(key), auditApplied, true)
+}
+
+// composeStack composes the module over pool with cfg: the one composition
+// every instance of the suite runs, differing only in what cfg selects. A
+// cfg in remote host mode composes a client app, whose registrars mount no
+// session-writing route and which needs no signing key. installAccessFuncs
+// installs the generated access functions, a write only the database owner may
+// perform; an instance over a restricted role relies on the owner's
+// installation.
+func composeStack(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, auditApplied, installAccessFuncs bool) (*stack, error) {
+	key := cfg.LocalAuth.JWTSigningKey
+	remote := cfg.Auth.RemoteHost()
 
 	queries := db.New(pool)
 	coreQueries := coredb.New(pool)
@@ -503,8 +515,10 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 	if err != nil {
 		return nil, fmt.Errorf("access-function generator: %w", err)
 	}
-	if err := setup.ApplyFuncs(ctx, pool, accessGen, slugs); err != nil {
-		return nil, fmt.Errorf("apply access functions: %w", err)
+	if installAccessFuncs {
+		if err := setup.ApplyFuncs(ctx, pool, accessGen, slugs); err != nil {
+			return nil, fmt.Errorf("apply access functions: %w", err)
+		}
 	}
 	az := localAuthz.New(authzdb.New(pool), opReg, pool)
 	authn.SetAppGate(az)
@@ -528,7 +542,7 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 	profiles := svc.NewProfileService(pool, queries, coreQueries, az, group, users, creds, sessions)
 	dir := svc.NewDirectoryService(pool)
 
-	authH := authhandlers.New(pool, queries, coreQueries, users, creds, chal, sessions, oauth, mb, cfg.Server.GUIBaseURL, nil)
+	authH := authhandlers.New(pool, queries, coreQueries, users, creds, chal, sessions, oauth, mb, cfg.Server.GUIBaseURL, remote)
 	oidcH := authhandlers.NewOIDCHandler(pool, queries, coreQueries, oauth, auth.NewOIDCResolver(queries),
 		users, creds, chal, sessions, group, cfg)
 
@@ -536,16 +550,15 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 	r := chi.NewRouter()
 	r.Route("/v1/auth", func(r chi.Router) { authhandlers.RegisterRoutes(r, authH, oidcH) })
 	r.Route("/v1/session", func(r chi.Router) {
-		session.RegisterSessionRoutes(r, session.NewSessionHandler(sessions, nil, authn), oidcH)
+		session.RegisterSessionRoutes(r, session.NewSessionHandler(sessions, remote, authn), oidcH)
 	})
 	r.Route("/v1/impersonations", func(r chi.Router) {
 		r.Use(requireAuth)
-		handlers.RegisterImpersonationRoutes(r, handlers.NewImpersonationHandler(imps, nil))
+		handlers.RegisterImpersonationRoutes(r, handlers.NewImpersonationHandler(imps, remote))
 	})
 	r.Route("/v1/me", func(r chi.Router) {
 		r.Use(requireAuth)
-		me.RegisterMeRoutes(r, me.NewMeHandler(users, profiles, nil), nil)
-		r.Post("/credentials/oidc/{provider}/start", oidcH.LinkStart)
+		me.RegisterMeRoutes(r, me.NewMeHandler(users, profiles, remote), oidcH)
 	})
 	r.Route("/v1/principals", func(r chi.Router) {
 		r.Use(requireAuth)
@@ -582,6 +595,7 @@ func newStack(ctx context.Context, pool *pgxpool.Pool, auditApplied bool) (*stac
 		TokenDisplay: config.TokenDisplayStderr,
 		AdminChecker: handlers.NewOperatorAdminChecker(authn, boot),
 		Platform:     coreQueries,
+		Remote:       remote,
 	})
 	if err := onboarding.RefreshState(ctx); err != nil {
 		return nil, fmt.Errorf("oidc config state: %w", err)
