@@ -72,6 +72,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: Docs task must update docs/cors.md for the dynamic client-origin policy; it now understates the policy.
+    - title: Consumers need mfgen regeneration to pick up
+      id: nwk4
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: Consumers need mfgen regeneration to pick up requireSessionAuth and clientOriginLookup hook; not run through mfgen against a consuming app; a pin or parity task should verify.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
