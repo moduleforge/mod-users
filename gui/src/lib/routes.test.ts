@@ -19,6 +19,8 @@ describe('USERS_GUI_ROUTES', () => {
       accountIdentifiers: '/account/identifiers',
       accountSessions: '/account/sessions',
       bootstrap: '/bootstrap',
+      authorize: '/auth/authorize',
+      authCallback: '/auth/callback',
     });
   });
 

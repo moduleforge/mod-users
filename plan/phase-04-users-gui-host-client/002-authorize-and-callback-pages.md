@@ -41,3 +41,11 @@ architectural_impact: true
 - After `AuthCallbackPage` and its tests.
 - After `AuthorizePage` and its tests.
 - After the route helper, stories and README.
+
+## Status
+
+- Outcome: succeeded (2026-12-01).
+- Validation: `make build.gui`, `make lint.gui` (tsc) and `cd gui && bun test` (630 pass, 0 fail) pass; `grep` shows `authorize` and `authCallback` in `gui/src/lib/routes.ts`; `gui/README.md` mentions `AuthorizePage`, `AuthCallbackPage`, `authHostUrl` and `usersGuiPages()`.
+- Source: `gui/src/components/authorize-page.tsx`, `gui/src/components/auth-callback-page.tsx`, `gui/src/lib/authorize-request.ts`, `gui/src/lib/pages.ts`, `gui/src/lib/routes.ts`, `gui/src/lib/sign-in.ts`, `gui/src/index.ts`, `gui/src/stories/AuthorizePage.stories.tsx`, `gui/src/stories/AuthCallbackPage.stories.tsx`, `gui/README.md`.
+- Decisions: authorize is two-step (`confirmation_required`, then `confirm: true` after the user's Continue); the page mounts its own `StepUpDialog`; a sign-in with no landing profile still re-runs authorize (host cookie path); the callback page treats a fragment-less load in a signed-in tab as already complete.
+- mfgen: no GUI template change is needed for the route helper; mfgen sources hold no users-gui references.
