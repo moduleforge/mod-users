@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: The grants discussion in architecture.md (th…
-      id: 3HSU
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - plan/phase:security-parity-and-docs
-        - priority:medium
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: docs/architecture.md
-        lines: 69-71
-        severity: suggestion
-        confidence: low
-        concerns: documentation
-        description:
-          The grants discussion in architecture.md (the 'Operational requirements for composing hosts' paragraph, which consumer-upgrade-notes.md:156 links as the grant reference, and the SECURITY DEFINER bullet at :71) lists only the EXECUTE grants. The SELECT requirement on mod_users.oidc_config and mod_users.oidc_providers in remote host mode appears in README.md:66, sessions-and-tokens.md:112 and consumer-upgrade-notes.md:156 but not here. Separately, the baseline (0100_baseline.sql:2215 and :2404) revokes PUBLIC EXECUTE only on owning_party_gate and session_liveness; access_row_permitted (SECURITY INVOKER, no REVOKE) stays executable by PUBLIC, yet the docs describe an 'explicit EXECUTE grant' on it as required for a session-token request to succeed. The grant is harmless and matches the baseline's own comment (lines 2160-2163), but the docs do not say it is defensive.
-        recommendation:
-          Add the oidc_config/oidc_providers SELECT requirement to the architecture.md grants paragraph, and state that access_row_permitted is not revoked from PUBLIC so its grant is precautionary while the two DEFINER functions fail without theirs.
     - title: README.md:62 says registered client origins…
       id: peqg
       date: "2026-12-01"
@@ -904,4 +885,14 @@ closed:
         concatenations and named constants (lines 101, 164, 195). The exported-API scan
         asserts that it reached api/internal/server, api/internal/config and model/db
         (line 271), which replaces the bare count floor.
+      date: "2026-12-01"
+    - id: 3HSU
+      title: The grants discussion in architecture.md (th…
+      disposition: dismissed
+      reason: |-
+        Already fixed. The SECURITY DEFINER bullet at docs/architecture.md:71 now lists the
+        full client-app grant set, including SELECT on mod_users.oidc_config. It states that
+        the two DEFINER functions are revoked from PUBLIC and fail without the grant, and
+        that the access_row_permitted grant is precautionary. The oidc_providers SELECT is
+        deliberately absent because the code no longer needs it (see 12Fo).
       date: "2026-12-01"
