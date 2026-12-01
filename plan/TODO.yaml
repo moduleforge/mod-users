@@ -148,7 +148,7 @@ phases:
             branch: plan/managed-login-auth-host-05-002
             commit:
                 - 790ef4b1
-            merge: null
+            merge: a582d053fedf47410dfacb6a8387424de8ea312f
         - number: 3
           slug: document-auth-host
           title: Document The Auth Host
