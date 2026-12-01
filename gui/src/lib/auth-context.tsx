@@ -27,6 +27,7 @@ import {
   type TokenResponse,
   type UserView,
 } from './api';
+import { discoverAuthHost, getCachedAuthHost } from './auth-host';
 import {
   clearStoredSession,
   clearStoredToken,
@@ -34,11 +35,20 @@ import {
   getStoredImpersonating,
   getStoredRefreshToken,
   getStoredToken,
+  getUnauthenticatedReturnParam,
+  isSafeReturnPath,
   isSafeSitePath,
   setStoredImpersonating,
+  type AuthHostInfo,
 } from './config';
 import { forkFromSibling, startForkResponder } from './fork';
 import { clearHandoffVerifier, readHandoffVerifier } from './handoff';
+import {
+  SIGN_IN_LOOP_CODE,
+  signIn as startSignIn,
+  type SignInOptions,
+  type SignInResult,
+} from './remote-sign-in';
 
 /**
  * True when the browser is already on `path`. `GET /v1/me` itself returns an
@@ -98,6 +108,30 @@ export interface AuthContextValue {
   sessionError: ApiRequestError | null;
   /** Re-runs the reload hydration after a `sessionError`. */
   retrySession: () => Promise<void>;
+  /**
+   * Which authorization host this deployment signs in against, once
+   * `GET /v1/auth/host` has answered: `{ mode: 'local' }` (this deployment is
+   * its own host: show `LoginForm`) or `{ mode: 'remote', ... }` (a client app:
+   * sign-in runs at the host). Null until discovery resolves.
+   */
+  authHost: AuthHostInfo | null;
+  /**
+   * Starts sign-in. In remote mode the tab navigates to the host's authorize
+   * page (PKCE and `state` in this tab's sessionStorage) and resumes at
+   * `options.returnPath`, default the current path. In local mode it navigates,
+   * through `onNavigate`, to the login path (with the configured return
+   * parameter). An `automatic` start that is refused as a suspected loop
+   * resolves normally and sets `signInError` instead of throwing. Rejects with
+   * an `ApiRequestError` when discovery fails.
+   */
+  signIn: (options?: SignInOptions) => Promise<SignInResult | null>;
+  /**
+   * Set when a sign-in that started automatically was refused as a suspected
+   * loop (the host round trip did not leave the tab signed in) or could not
+   * start; the tab stays signed out. Cleared by the next sign-in attempt or
+   * token response.
+   */
+  signInError: ApiRequestError | null;
   /** True when the user holds at least one verified email; false when unverified or signed out. */
   emailVerified: boolean;
   /**
@@ -260,6 +294,10 @@ export function AuthProvider({
   const [sessionError, setSessionError] = useState<ApiRequestError | null>(
     null,
   );
+  const [authHost, setAuthHost] = useState<AuthHostInfo | null>(
+    getCachedAuthHost,
+  );
+  const [signInError, setSignInError] = useState<ApiRequestError | null>(null);
 
   // Refs let the long-lived event subscription read current values without
   // re-subscribing on every render.
@@ -376,6 +414,7 @@ export function AuthProvider({
         setToken(getStoredToken());
         // A committed response means the acting profile is usable again.
         setProfileLock(null);
+        setSignInError(null);
         // A token response without an access token (selection required) has
         // no expiry to track; otherwise the deadline is now plus the lifetime.
         setAccessTokenExpiresAt(
@@ -392,6 +431,8 @@ export function AuthProvider({
           if (event.response.access_token) void loadUser();
           else setUser(null);
         }
+      } else if (event.type === 'sign_in_failed') {
+        setSignInError(event.error);
       } else if (event.type === 'signed_out') {
         // The request pipeline already cleared storage and ran the configured
         // unauthenticated handler (the single navigation point).
@@ -430,6 +471,19 @@ export function AuthProvider({
    * (new tab). Shared by the mount effect and `retrySession`.
    */
   const establishSession = useCallback(async (): Promise<void> => {
+    // Session calls go to the authorization host once it is known, so find out
+    // first. A failure keeps the stored tokens and offers a retry: the tab is
+    // not known to be signed out.
+    try {
+      setAuthHost(await discoverAuthHost());
+    } catch (err) {
+      setSessionError(
+        err instanceof ApiRequestError
+          ? err
+          : new ApiRequestError('network_error', 'Could not reach the API server.', 0),
+      );
+      return;
+    }
     const pendingProfiles =
       !getStoredToken() && getStoredRefreshToken()
         ? readPendingSelectionProfiles()
@@ -718,6 +772,10 @@ export function AuthProvider({
     const existing = handoffsRef.current.get(code);
     if (existing) return existing;
     const exchange = (async () => {
+      // The redemption goes to the authorization host in remote mode, so the
+      // host must be known before the call, however early the callback page
+      // runs relative to the provider's own discovery.
+      await discoverAuthHost();
       const verifier = readHandoffVerifier();
       if (!verifier) {
         throw new ApiRequestError(
@@ -757,6 +815,43 @@ export function AuthProvider({
     }
   }, [loadUser]);
 
+  const signIn = useCallback(
+    async (options?: SignInOptions): Promise<SignInResult | null> => {
+      setSignInError(null);
+      let result: SignInResult;
+      try {
+        result = await startSignIn(options);
+      } catch (err) {
+        if (
+          options?.automatic &&
+          err instanceof ApiRequestError &&
+          err.code === SIGN_IN_LOOP_CODE
+        ) {
+          setSignInError(err);
+          return null;
+        }
+        throw err;
+      }
+      if (result.mode === 'local') {
+        // Local mode: the login route shows `LoginForm`, whose sign-in names
+        // the app itself. Carry the return path the way the 401 redirect does.
+        let target = resolvedLoginPath;
+        const param = getUnauthenticatedReturnParam();
+        const returnPath =
+          options?.returnPath ??
+          (typeof window === 'undefined'
+            ? '/'
+            : window.location.pathname + window.location.search);
+        if (param !== null && isSafeReturnPath(returnPath)) {
+          target += `${target.includes('?') ? '&' : '?'}${param}=${encodeURIComponent(returnPath)}`;
+        }
+        navigateRef.current(target);
+      }
+      return result;
+    },
+    [resolvedLoginPath],
+  );
+
   const registerStepUpHandler = useCallback(
     (handler: StepUpHandler | null) => setStepUpHandler(handler),
     [],
@@ -780,6 +875,9 @@ export function AuthProvider({
       isLoading: isLoading || userLoading,
       sessionError,
       retrySession,
+      authHost,
+      signIn,
+      signInError,
       emailVerified: user?.email_verified ?? false,
       selectionRequired: snapshot.selectionRequired,
       profileLock,
@@ -803,6 +901,9 @@ export function AuthProvider({
       userLoading,
       sessionError,
       retrySession,
+      authHost,
+      signIn,
+      signInError,
       profileLock,
       accessTokenExpiresAt,
       login,
