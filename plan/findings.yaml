@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: The party-policy routes (PartiesHandler take…
-      id: 9db1
-      date: "2026-12-01"
-      tags:
-        - type:security
-        - plan/phase:remediation-07
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/service/party_policy.go
-        lines: 387, 608
-        severity: suggestion
-        confidence: medium
-        concerns: security
-        description:
-          The party-policy routes (PartiesHandler takes no remote host and is mounted on client apps) still read mod_users.oidc_providers: PutPolicy calls GetOIDCProvider when required_oidc_provider_id is set, and partyControlled joins oidc_providers. Under the now-documented client-app grant set (no SELECT on oidc_providers) these reads fail with 42501 and surface as a 500. This fails closed and is not a secret leak (the writes are not granted either, and no client secret reaches a response), but the docs phrase 'the reads of the user, credential and policy tables its API makes' without noting these two paths, so the stated least-privilege set and the reachable code are not fully reconciled.
-        recommendation:
-          Either mount the party-policy and credential-authorization write routes only on an authorization host, or add a sentence to the grant docs that provider-bound policy and credential-authorization writes are host-only. No grant change is needed.
     - title: The added sentence says the party credential…
       id: XBbL
       date: "2026-12-01"
@@ -881,4 +862,9 @@ closed:
       title: The new shapePaths function was inserted bet…
       disposition: fixed
       ref: phase-15-remediation-08/002-reattach-routeset-doc-comment.md
+      date: "2026-12-01"
+    - id: 9db1
+      title: The party-policy routes (PartiesHandler take…
+      disposition: fixed
+      ref: phase-15-remediation-08/001-document-host-only-party-policy-writes.md
       date: "2026-12-01"
