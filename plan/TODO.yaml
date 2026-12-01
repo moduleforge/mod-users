@@ -105,7 +105,8 @@ phases:
           digest: 'Task 001 GUI host client core implemented: auth-host discovery, remote sign-in with PKCE and sessionStorage state, host routing and same-origin credentials in api.ts, AuthProvider and RequireAuth remote mode. make build.gui, make lint, and gui bun test (576 pass) succeeded.'
           git:
             branch: plan/managed-login-auth-host-04-001
-            commit: []
+            commit:
+                - b2ab09e8
             merge: null
         - number: 2
           slug: authorize-and-callback-pages
