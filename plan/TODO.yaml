@@ -539,7 +539,7 @@ phases:
           slug: harden-mode-parity-tests
           title: Strengthen Session Parity And Host-Mode Static Tests
           path: phase-14-remediation-07/004-harden-mode-parity-tests.md
-          done: false
+          done: true
           tier: sonnet-med
           digest: Parity check now compares nested member paths. The host-URL static test catches concatenated and constant-built reads. The exported-API scan asserts specific package reach. Both mutations were confirmed to fail the tests, then reverted.
           findings:
