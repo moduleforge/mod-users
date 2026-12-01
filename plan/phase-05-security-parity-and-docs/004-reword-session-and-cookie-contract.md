@@ -50,3 +50,7 @@ doc_only: true
 - After the spec and architecture docs.
 - After sessions-and-tokens, cors and consumer notes.
 - After README, AGENTS.md and gui/README.md, then the greps.
+
+## Status
+
+Outcome: succeeded (2026-12-01). Reworded the bearer-only and exception passages in `docs/mod-users-spec.md`, `docs/architecture.md`, `docs/architecture/sessions-and-tokens.md`, `docs/consumer-upgrade-notes.md` and `gui/README.md`; README.md, AGENTS.md and `docs/cors.md` already stated the model. Validation greps clean for the edited lines; remaining hits of the banned words are unrelated usages. `docs/mf-standards/` is empty in this worktree, so the contract link could not be opened. Link-chain log: `.flow/validation-logs/05-link-chain.log`.
