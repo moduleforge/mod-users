@@ -66,32 +66,6 @@ items:
           For the multi-origin app with no redirect_origin named, any 200 whose origin is one of the app's registered origins passes the assertion (allowed() accepts every registered origin). The documented contract is that the redirect uses the app's only origin or the one named by redirect_origin, so an app with several origins and no choice should be refused; a server that silently picks the first origin passes this test. The assertion is weaker than the requirement.
         recommendation:
           For the 'multi-origin app, no origin named' vector, require a non-200 refusal (the same client_not_registered answer), or assert explicitly what the contract says happens.
-    - title: The spec says a client app's session is "a d…
-      id: URfA
-      date: "2026-12-01"
-      tags:
-        - type:security
-        - plan/phase:security-parity-and-docs
-        - priority:medium
-        - effort:medium
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: docs/mod-users-spec.md
-        lines: 361
-        severity: minor
-        confidence: medium
-        concerns: security
-        description:
-          The spec says a client app's session is "a delegated child of a host session, created only by POST /v1/session/authorize". README.md:66 says "Logging out at the host ends every app session on its next request". The security matrix shows the host accepts POST /v1/auth/login with app=<registered client app slug> (api/internal/integration/auth_host_security_integration_test.go:160 expects 200 and gets a client-audience token). That login creates a client-app session with no parent_session_id, outside the parent cascade, so a host logout does not end it. The docs overstate both the "only via authorize" property and the host-logout-ends-everything property. Exploiting this needs the user's own credentials, so it is a misstated control rather than a direct bypass.
-        recommendation:
-          Either have the host refuse direct sign-in for an app slug that has registered client origins, or correct the spec and README to say a direct sign-in with app=<client slug> creates a parentless app session that host logout does not cascade to.
-
-        Question for the user (surfaced by evaluation; not resolved autonomously):
-          Should the authorization host refuse direct sign-in (password, email code, register, OIDC, guest) whose app is a registered client app, or should the docs state that such a sign-in creates a parentless app session that host logout does not end?
-        Options:
-          1. Refuse direct sign-in for client-app slugs at the host: production change in the sign-in services; the documented properties become true; the matrix case at auth_host_security_integration_test.go:160 needs another way to get a client-audience token; needs security review.
-          2. Keep the behavior and correct the spec and README: docs only (docs/mod-users-spec.md near line 361, README.md:66, sessions-and-tokens.md).
-        Recommended option: none stated.
     - title: The singleton-vs-managed session-route parit…
       id: wKR9
       date: "2026-12-01"
@@ -907,4 +881,9 @@ closed:
         the same api/server/CLAUDE.md orphan. The file holds only an empty
         claude-mem-context block. Promoting it again would only add a duplicate backlog
         entry.
+      date: "2026-12-01"
+    - id: URfA
+      title: The spec says a client app's session is "a d…
+      disposition: promoted
+      ref: URfA
       date: "2026-12-01"
