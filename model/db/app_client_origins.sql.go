@@ -25,12 +25,11 @@ func (q *Queries) AnyAppClientOriginRegistered(ctx context.Context) (bool, error
 }
 
 const appClientOriginExists = `-- name: AppClientOriginExists :one
-SELECT EXISTS (
-    SELECT 1 FROM mod_users.app_client_origins WHERE origin = $1
-) AS registered
+SELECT mod_users.app_client_origin_is_live($1::text) AS registered
 `
 
-// Whether any app registered the origin, for the CORS allow-list.
+// Whether an unarchived app registered the origin, for the CORS allow-list (an
+// app's archived_at lives on its entities row).
 func (q *Queries) AppClientOriginExists(ctx context.Context, origin string) (bool, error) {
 	row := q.db.QueryRow(ctx, appClientOriginExists, origin)
 	var registered bool

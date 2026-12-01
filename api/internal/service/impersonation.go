@@ -156,7 +156,8 @@ func (s *ImpersonationService) lookupTarget(ctx context.Context, profileUUID uui
 // AUTH_IMPERSONATION_TTL. ctx carries the administrator's AuthContext.
 //
 // Order of refusals: ErrImpersonationNotAllowed (403) when the caller's
-// session is itself an impersonation or the profile is held by the caller;
+// session is itself an impersonation or a delegated child, or the profile is
+// held by the caller;
 // then the authorization of `impersonate` on the profile's entity, whose
 // assurance gate answers 409 users.step_up_required for a stale
 // authentication and whose grant arms answer 403; apiresp.ErrNotFound only
@@ -178,7 +179,9 @@ func (s *ImpersonationService) Start(ctx context.Context, in StartImpersonationI
 	if err != nil {
 		return TokenResponse{}, err
 	}
-	if parent.ImpersonatorSessionID.Valid {
+	// A delegated child (a session minted from a parent for a client app)
+	// holds a narrowed grant and never starts an impersonation.
+	if parent.ImpersonatorSessionID.Valid || parent.ParentSessionID.Valid {
 		return TokenResponse{}, ErrImpersonationNotAllowed
 	}
 	if s.az == nil {

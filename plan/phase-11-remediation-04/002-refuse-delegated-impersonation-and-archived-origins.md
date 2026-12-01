@@ -23,3 +23,9 @@ This task addresses findings `eVOk` and `0FYF` recorded in this plan's plan/find
 
 - Finding `eVOk`: a finding in this plan's plan/findings.yaml.
 - Finding `0FYF`: a finding in this plan's plan/findings.yaml.
+
+## Status
+
+Outcome: succeeded (2026-12-01). Validation: new integration tests, `make test`, `make lint`, authz/config/integration suites on an ephemeral postgres:16, the app-mfmanager migrationcontract test (scratch modfile pointing mod-users/model at the worktree) and `mfgen generate` plus a generated cmd/server build all pass.
+
+Changed: `api/internal/service/impersonation.go` (Start refuses a delegated child), `model/migrations/sql/0100_baseline.sql` (sessions trigger refuses an impersonation of a delegated child; new `mod_users.app_client_origin_is_live` function), `model/queries/app_client_origins.sql` and regenerated `model/db`, `api/internal/server/client_cors.go` (comment), `docs/architecture.md`, `api/internal/integration/refusals_integration_test.go`.

@@ -942,6 +942,14 @@ BEGIN
       RAISE EXCEPTION 'sessions: session % is an impersonation and cannot start another (no nesting)', NEW.impersonator_session_id
         USING ERRCODE = 'MF101';
     END IF;
+    IF EXISTS (
+      SELECT 1 FROM mod_users.sessions parent
+       WHERE parent.id = NEW.impersonator_session_id
+         AND parent.parent_session_id IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'sessions: session % is a delegated child and cannot start an impersonation', NEW.impersonator_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
     IF NOT EXISTS (
       SELECT 1 FROM public.profiles p
        WHERE p.entity_id = NEW.impersonated_profile_id AND p.holder_id = NEW.principal_id
@@ -1165,6 +1173,27 @@ AS $$
     FROM mod_users.app_client_origins o
     JOIN public.apps a ON a.id = o.app_id
    WHERE a.slug = p_app_slug AND o.origin = p_origin;
+$$;
+-- +goose StatementEnd
+
+-- app_client_origin_is_live: whether an unarchived app registered the origin
+-- (an app's archived_at lives on its entities row). A function for the same
+-- reason as app_client_origin_for_slug.
+-- +goose StatementBegin
+CREATE FUNCTION mod_users.app_client_origin_is_live(
+  p_origin TEXT
+) RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM mod_users.app_client_origins o
+      JOIN public.entities e ON e.id = o.app_id
+     WHERE o.origin = p_origin AND e.archived_at IS NULL
+  );
 $$;
 -- +goose StatementEnd
 
@@ -2466,6 +2495,7 @@ DROP TABLE IF EXISTS mod_users.auth_signing_keys;
 DROP FUNCTION IF EXISTS mod_users.create_challenge_with_cooldown(TEXT, BIGINT, BIGINT, BIGINT, TEXT, TIMESTAMPTZ, INT);
 DROP TABLE IF EXISTS mod_users.auth_challenges;
 
+DROP FUNCTION IF EXISTS mod_users.app_client_origin_is_live(TEXT);
 DROP FUNCTION IF EXISTS mod_users.app_client_origin_for_slug(TEXT, TEXT);
 DROP TABLE IF EXISTS mod_users.app_client_origins;
 DROP TABLE IF EXISTS mod_users.host_session_cookies;

@@ -15,7 +15,8 @@ type Querier interface {
 	// Whether any client app registered an origin: an authorization host that
 	// serves authorize for client apps.
 	AnyAppClientOriginRegistered(ctx context.Context) (bool, error)
-	// Whether any app registered the origin, for the CORS allow-list.
+	// Whether an unarchived app registered the origin, for the CORS allow-list (an
+	// app's archived_at lives on its entities row).
 	AppClientOriginExists(ctx context.Context, origin string) (bool, error)
 	// Idempotent; an existing authorization is returned unchanged.
 	AuthorizeCredentialForParty(ctx context.Context, arg AuthorizeCredentialForPartyParams) (CredentialPartyAuthorization, error)
