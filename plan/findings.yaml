@@ -18,6 +18,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'Unverified: gui/src/lib/remote-sign-in.ts reported as changed on disk after the last read by the task agent; its current content was not read back. Manager or reviewer to confirm the file content matches the intended change.'
+    - title: StepUpDialog OIDC return drops query
+      id: yIRg
+      date: "2026-12-01"
+      tags:
+        - type:bug
+        - plan/phase:users-gui-host-client
+        - priority:unspecified
+        - effort:unspecified
+      text: StepUpDialog.startProvider (gui/src/components/step-up-dialog.tsx) passes only window.location.pathname as the return path of the provider step-up, so the query string is lost. When AuthorizePage (gui/src/components/authorize-page.tsx) opens the dialog and the user picks an OIDC provider, the tab returns to the authorize path with no client_id, code_challenge or state and AuthorizePage shows the invalid-link error; the password and email-code factors are unaffected. Consider passing pathname plus search (validated with isSafeReturnPath) as the return path.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
