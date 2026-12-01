@@ -512,6 +512,7 @@ phases:
           path: phase-14-remediation-07/002-harden-open-redirect-matrix.md
           done: false
           tier: sonnet-med
+          digest: Hostile r.Host is now actually applied in the open-redirect matrix, and the multi-origin no-origin-named vector must be refused with redirect_origin named. Both mutations were confirmed to fail the test, then reverted.
           findings:
             - ZV8V
             - Sg8t
