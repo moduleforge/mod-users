@@ -75,9 +75,11 @@ func authorizeReq(slug, state string) map[string]any {
 	}
 }
 
+// authorize posts an authorize call as the host GUI does: same-origin, JSON,
+// with the bearer token.
 func (s *stack) authorize(t *testing.T, token string, body map[string]any) *resp {
 	t.Helper()
-	return s.do(t, http.MethodPost, "/v1/session/authorize", token, body)
+	return s.hostCall(t, "/v1/session/authorize", token, body, sameOrigin)
 }
 
 // redirect decodes a 200 authorize answer into its origin and the code and

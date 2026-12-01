@@ -471,7 +471,12 @@ func TestDelegationSchema_FactorCopyAndHostCookie(t *testing.T) {
 		}
 	}
 
-	// Host cookie digest: only a 32-byte digest, only on a host session.
+	// Host cookie digest: only a 32-byte digest, only on a host session. The
+	// registration may have issued the session its own reference; start from
+	// none.
+	if _, err := env.q.DeleteHostSessionCookie(ctx, parent); err != nil {
+		t.Fatalf("DeleteHostSessionCookie: %v", err)
+	}
 	sum := sha256.Sum256([]byte("opaque-cookie-value-" + uniq("c")))
 	if _, err := env.q.CreateHostSessionCookie(ctx, db.CreateHostSessionCookieParams{SessionID: parent, CookieHash: sum[:5]}); err == nil {
 		t.Error("a short digest was accepted")
