@@ -400,6 +400,53 @@ SELECT c.id FROM mod_users.credentials c WHERE c.principal_id = $1 AND c.kind = 
 	}
 }
 
+// TestHostCookie_ArchivedClientAppsServeNoAuthorize shows that only an
+// unarchived app's registered origin makes the host serve authorize.
+func TestHostCookie_ArchivedClientAppsServeNoAuthorize(t *testing.T) {
+	env.seedClient(t, false)
+	a := env.register(t)
+	signIn := func() *resp {
+		return env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password}).wantStatus(t, http.StatusOK)
+	}
+	rows := func() int64 {
+		return env.scanInt64(t, "host cookie rows", `SELECT count(*) FROM mod_users.host_session_cookies`)
+	}
+
+	// Archive every live app that registered an origin; restore them after.
+	rs, err := env.pool.Query(context.Background(), `
+SELECT DISTINCT e.id FROM public.entities e
+  JOIN mod_users.app_client_origins o ON o.app_id = e.id WHERE e.archived_at IS NULL`)
+	if err != nil {
+		t.Fatalf("list live client apps: %v", err)
+	}
+	ids, err := pgx.CollectRows(rs, pgx.RowTo[int64])
+	if err != nil {
+		t.Fatalf("collect live client apps: %v", err)
+	}
+	restore := func() {
+		env.exec(t, "unarchive apps", `UPDATE public.entities SET archived_at = NULL WHERE id = ANY($1)`, ids)
+	}
+	env.exec(t, "archive apps", `UPDATE public.entities SET archived_at = now() WHERE id = ANY($1)`, ids)
+	t.Cleanup(func() {
+		_, _ = env.pool.Exec(context.Background(), `UPDATE public.entities SET archived_at = NULL WHERE id = ANY($1)`, ids)
+	})
+
+	before := rows()
+	signIn().wantNoHostCookie(t, "a sign-in on a host whose client apps are all archived")
+	if got := rows(); got != before {
+		t.Fatalf("host cookie rows = %d, want %d with every client app archived", got, before)
+	}
+
+	restore()
+	r := signIn()
+	if len(r.hostCookies()) == 0 {
+		t.Fatalf("a sign-in with an unarchived client app set no host cookie")
+	}
+	if got := rows(); got != before+1 {
+		t.Fatalf("host cookie rows = %d, want %d with a client app unarchived", got, before+1)
+	}
+}
+
 type rollback struct{}
 
 func (rollback) Error() string { return "rollback" }

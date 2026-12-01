@@ -12,8 +12,8 @@ import (
 )
 
 type Querier interface {
-	// Whether any client app registered an origin: an authorization host that
-	// serves authorize for client apps.
+	// Whether any unarchived client app registered an origin: an authorization
+	// host that serves authorize for client apps.
 	AnyAppClientOriginRegistered(ctx context.Context) (bool, error)
 	// Whether an unarchived app registered the origin, for the CORS allow-list (an
 	// app's archived_at lives on its entities row).

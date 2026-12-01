@@ -98,8 +98,9 @@ func (s *SessionService) isHostAudienceSession(ctx context.Context, q usersdb.Qu
 // issueHostCookieInTx issues the host cookie of a new host session in the
 // caller's transaction and returns it, or nil when the session gets none. A
 // session gets one only on an authorization host (never on a client app) that
-// serves authorize for client apps (some client app registered an origin; a
-// singleton serves authorize to no client app), and only when it is a host
+// serves authorize for client apps (some unarchived client app registered an
+// origin; a singleton, or a host whose client apps are all archived, serves
+// authorize to no client app), and only when it is a host
 // session. The value carries 256 bits from the CSPRNG; the database stores
 // its SHA-256 digest, one per host session.
 func (s *SessionService) issueHostCookieInTx(ctx context.Context, q usersdb.Querier, sc sessionContext) (*HostCookie, error) {
