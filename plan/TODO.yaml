@@ -157,7 +157,7 @@ phases:
           tier: sonnet-med
           digest: 'The auth host is documented: docs/mod-users-spec.md (key use case, data model rows, API checklist, security bullets, reworded non-goal); docs/architecture/sessions-and-tokens.md (delegated child sessions, DEFINER liveness, client-credentials audience gate, remote sign-in client contract); README.md, docs/cors.md and docs/consumer-upgrade-notes.md extended; nonce wording corrected in consumer notes and oidc-troubleshooting; GUI paragraph in docs/architecture.md corrected.'
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-05-003
             commit: []
             merge: null
         - number: 4
