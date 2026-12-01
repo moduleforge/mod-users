@@ -167,6 +167,7 @@ phases:
           path: phase-05-security-parity-and-docs/004-reword-session-and-cookie-contract.md
           done: false
           tier: sonnet-med
+          digest: 'Session and cookie contract language reworded to the current model: bearer for business routes, host cookie read only by authorize and logout, OIDC start calls send credentials include so the browser stores oidc_state; per-tab storage and no retired-phrase wording remain in the durable docs.'
           git:
             branch: null
             commit: []
