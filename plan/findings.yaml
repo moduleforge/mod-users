@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: When the landing chain and the acting profil…
-      id: gBar
-      date: "2026-12-01"
-      tags:
-        - type:bug
-        - plan/phase:auth-host-server
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/service/delegation.go
-        lines: gateDelegation tail (actor selection)
-        severity: minor
-        confidence: low
-        concerns: correctness
-        description:
-          When the landing chain and the acting profile choose no profile, the actor falls back to views[0], which may be unavailable. The cookie-path confirmation (AuthorizePreview) and the login observation then name a profile the child will not act as, because redemption re-runs landing and may return selection_required.
-        recommendation:
-          Prefer the first available view for the fallback, or leave Account.Profile empty when no profile was chosen, so the confirmation does not name a profile the child will not act as.
     - title: When the limiter is full of open windows, ea…
       id: MibU
       date: "2026-12-01"
@@ -557,4 +538,15 @@ closed:
         Already fixed by merge f3e29554 (phase-11 task 005). The stateCookieName comment in
         api/internal/handlers/auth/oidc.go:33-34 now reads "carries the signed state token between
         /start and /callback of the OIDC flow"; the "only cookie the module sets" claim is removed.
+      date: "2026-12-01"
+    - id: gBar
+      title: When the landing chain and the acting profil…
+      disposition: dismissed
+      reason: |-
+        Already fixed by merge 973d0a47 (phase-11 task 006). gateDelegation in
+        api/internal/service/delegation.go now calls delegationActor(landed, views), which returns the
+        landed profile, else the first available view, else nil; Delegation.Profile and the
+        confirmation's Profile are *ProfileView, and no login observation is written when the actor
+        is nil. Unit test TestDelegationActor (api/internal/service/delegation_test.go:150). The
+        resulting nullable profile on the wire is a new contract gap, tracked separately as cc17.
       date: "2026-12-01"
