@@ -482,7 +482,6 @@ func TestAuthHostParity_SingletonAndManaged(t *testing.T) {
 // 3. Route surface
 // ---------------------------------------------------------------------------
 
-// routeSet is the "METHOD path" table of a composed router.
 // shapePaths returns the sorted, de-duplicated member paths of a decoded JSON
 // value, recursing through objects and array elements and ignoring the values
 // themselves, so two bodies with the same nested member names compare equal
@@ -508,6 +507,7 @@ func shapePaths(prefix string, v any) []string {
 	return sortedKeys(set)
 }
 
+// routeSet is the "METHOD path" table of a composed router.
 func routeSet(t *testing.T, h http.Handler) map[string]bool {
 	t.Helper()
 	routes, ok := h.(chi.Routes)

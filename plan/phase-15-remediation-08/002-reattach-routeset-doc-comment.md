@@ -22,3 +22,7 @@ The work targets plan branch `plan/managed-login-auth-host` and lands through th
 ## References
 
 - Finding S9IT in this plan's `plan/findings.yaml` (type: style, file `api/internal/integration/auth_host_parity_integration_test.go`, lines 485-509): the new `shapePaths` function was inserted between the `routeSet` doc comment and `routeSet`. The finding is cosmetic, has no behavior effect, and recommends moving the `routeSet` comment back above `func routeSet`.
+
+## Status
+
+succeeded, 2026-12-01. Moved the routeSet doc comment directly above func routeSet in api/internal/integration/auth_host_parity_integration_test.go. make lint, go vet -tags integration, and compile-only integration test build all passed.
