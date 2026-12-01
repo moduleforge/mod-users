@@ -31,7 +31,7 @@ func normalizeProviderID(r *http.Request) string {
 }
 
 // stateCookieName is the name of the cookie that carries the signed state
-// token between /start and /callback. It is the only cookie the module sets.
+// token between /start and /callback of the OIDC flow.
 const stateCookieName = "oidc_state"
 
 // stateCookieMaxAge mirrors the TTL baked into the state token itself.
