@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -86,20 +87,59 @@ func SetHostCookie(w http.ResponseWriter, r *http.Request, basePath, value strin
 }
 
 // SetIssuedHostCookie sets a host cookie a sign-in issued (value, expiry and
-// base path as the service issued them); nil sets nothing.
+// base path as the service issued them) when r passes the host cookie's
+// request checks against the host origin the cookie carries. nil, or a
+// request that fails the checks, sets nothing: the sign-in still answers its
+// token response, and only a same-origin JSON call from the host GUI gets the
+// cookie.
 func SetIssuedHostCookie(w http.ResponseWriter, r *http.Request, c *IssuedHostCookie) {
-	if c == nil {
+	if c == nil || !PassesHostRequestChecks(r, c.HostOrigin) {
 		return
 	}
 	SetHostCookie(w, r, c.BasePath, c.Value, c.ExpiresAt, time.Now())
 }
 
 // IssuedHostCookie is a host cookie value a sign-in issued for its new host
-// session.
+// session, with the host's own origin the request checks compare Origin
+// against.
 type IssuedHostCookie struct {
-	Value     string
-	ExpiresAt time.Time
-	BasePath  string
+	Value      string
+	ExpiresAt  time.Time
+	BasePath   string
+	HostOrigin string
+}
+
+// secFetchSiteHeader is the Fetch Metadata request header naming the
+// relation between the request's initiator and its target.
+const secFetchSiteHeader = "Sec-Fetch-Site"
+
+// PassesHostRequestChecks reports whether r passes the host cookie's request
+// checks: the request is same-origin (Sec-Fetch-Site is exactly
+// "same-origin", or, when the header is absent, Origin equals hostOrigin, the
+// host's own origin; an absent or "null" Origin fails, and so does an empty
+// hostOrigin) and its content type is application/json. The checks fail
+// closed: a repeated header fails. The session gate applies them before it
+// reads the cookie, and every sign-in applies them before it sets one.
+func PassesHostRequestChecks(r *http.Request, hostOrigin string) bool {
+	if r == nil {
+		return false
+	}
+	if site, present := r.Header[http.CanonicalHeaderKey(secFetchSiteHeader)]; present {
+		if len(site) != 1 || site[0] != "same-origin" {
+			return false
+		}
+	} else {
+		origin := r.Header.Values("Origin")
+		if len(origin) != 1 || origin[0] == "" || origin[0] == "null" || hostOrigin == "" || origin[0] != hostOrigin {
+			return false
+		}
+	}
+	ct := r.Header.Values("Content-Type")
+	if len(ct) != 1 {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(ct[0])
+	return err == nil && mediaType == "application/json"
 }
 
 // ClearHostCookie expires the host cookie on both of its paths, with the

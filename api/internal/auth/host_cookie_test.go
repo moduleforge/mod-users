@@ -123,6 +123,48 @@ func TestSetHostCookieSkipsAnExpiredOrEmptyValue(t *testing.T) {
 	}
 }
 
+// SetIssuedHostCookie sets the cookie only on a request that passes the host
+// cookie's request checks against the issued host origin.
+func TestSetIssuedHostCookieAppliesTheRequestChecks(t *testing.T) {
+	t.Parallel()
+	const hostOrigin = "https://host.example.test"
+	issued := &IssuedHostCookie{Value: "opaque-value", ExpiresAt: time.Now().Add(time.Hour), HostOrigin: hostOrigin}
+	for name, tc := range map[string]struct {
+		headers map[string]string
+		want    int
+	}{
+		"same-origin json":                 {map[string]string{"Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}, 2},
+		"host Origin without fetch data":   {map[string]string{"Origin": hostOrigin, "Content-Type": "application/json"}, 2},
+		"cross-site text/plain":            {map[string]string{"Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain"}, 0},
+		"cross-site json":                  {map[string]string{"Sec-Fetch-Site": "cross-site", "Content-Type": "application/json"}, 0},
+		"same-site":                        {map[string]string{"Sec-Fetch-Site": "same-site", "Content-Type": "application/json"}, 0},
+		"foreign Origin":                   {map[string]string{"Origin": "https://evil.example.test", "Content-Type": "application/json"}, 0},
+		"null Origin":                      {map[string]string{"Origin": "null", "Content-Type": "application/json"}, 0},
+		"no Origin and no fetch data":      {map[string]string{"Content-Type": "application/json"}, 0},
+		"same-origin form":                 {map[string]string{"Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded"}, 0},
+		"same-origin without content type": {map[string]string{"Sec-Fetch-Site": "same-origin"}, 0},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/v1/auth/login", strings.NewReader(`{}`))
+		for k, v := range tc.headers {
+			r.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		SetIssuedHostCookie(rec, r, issued)
+		if got := setCookieHeaders(rec); len(got) != tc.want {
+			t.Errorf("%s: Set-Cookie = %v, want %d headers", name, got, tc.want)
+		}
+	}
+	// Without a known host origin the Origin fallback sets nothing.
+	r := httptest.NewRequest(http.MethodPost, "/v1/auth/login", strings.NewReader(`{}`))
+	r.Header.Set("Origin", hostOrigin)
+	r.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	SetIssuedHostCookie(rec, r, &IssuedHostCookie{Value: "v", ExpiresAt: time.Now().Add(time.Hour)})
+	if got := setCookieHeaders(rec); len(got) != 0 {
+		t.Errorf("unknown host origin: Set-Cookie = %v, want none", got)
+	}
+}
+
 func TestHostCookiePaths(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

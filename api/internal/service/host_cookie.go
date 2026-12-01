@@ -25,8 +25,9 @@ const hostCookieBytes = 32
 const hostCookieValueLen = 43
 
 // HostCookie is the host cookie value issued to a new host session: the
-// opaque value, the host session's expires_at (the cookie never outlives it)
-// and USERS_COOKIE_PATH. The raw value exists only here and in the browser;
+// opaque value, the host session's expires_at (the cookie never outlives it),
+// USERS_COOKIE_PATH and the host's own origin, which the sign-in's request
+// checks compare Origin against before the HTTP handler sets the cookie. The raw value exists only here and in the browser;
 // the database keeps its SHA-256 digest.
 type HostCookie = localauth.IssuedHostCookie
 
@@ -126,7 +127,9 @@ func (s *SessionService) issueHostCookieInTx(ctx context.Context, q usersdb.Quer
 	}); err != nil {
 		return nil, fmt.Errorf("sessions: store host cookie: %w", err)
 	}
-	return &HostCookie{Value: raw, ExpiresAt: sc.sess.ExpiresAt.Time, BasePath: s.cfg.CookieBasePath}, nil
+	return &HostCookie{
+		Value: raw, ExpiresAt: sc.sess.ExpiresAt.Time, BasePath: s.cfg.CookieBasePath, HostOrigin: s.cfg.HostOrigin,
+	}, nil
 }
 
 // issueHostCookieOnceInTx issues the host cookie of a host session that has

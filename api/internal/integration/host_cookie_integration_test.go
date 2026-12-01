@@ -29,6 +29,13 @@ import (
 // sameOrigin is the fetch metadata of a same-origin call from the host GUI.
 var sameOrigin = map[string]string{"Sec-Fetch-Site": "same-origin"}
 
+// hostSignIn posts body as JSON to a sign-in route as a same-origin call from the
+// host GUI, the only call that receives the host cookie.
+func (s *stack) hostSignIn(t *testing.T, path string, body any) *resp {
+	t.Helper()
+	return s.hostCall(t, path, "", body, sameOrigin)
+}
+
 // hostCall posts body as JSON to path with headers, the bearer token when
 // non-empty, and one host cookie per value in cookies.
 func (s *stack) hostCall(t *testing.T, path, token string, body any, headers map[string]string, cookies ...string) *resp {
@@ -134,7 +141,7 @@ func (r *resp) wantHostCookieCleared(t *testing.T) {
 func (s *stack) registerHost(t *testing.T) (account, string) {
 	t.Helper()
 	email := uniq("user") + "@example.test"
-	r := s.do(t, http.MethodPost, "/v1/auth/register", "", map[string]string{
+	r := s.hostSignIn(t, "/v1/auth/register", map[string]string{
 		"email": email, "password": testPassword, "given_name": "Test", "family_name": "User",
 	}).wantStatus(t, http.StatusCreated)
 	a := account{Email: email, Password: testPassword, tk: r.tok(t)}
@@ -192,7 +199,7 @@ func TestHostCookie_SetOnHostSignIn(t *testing.T) {
 
 	// Password login: a fresh value for the new session; the earlier session
 	// and its reference stay as they were.
-	r := env.loginRaw(t, a.Email, a.Password, nil).wantStatus(t, http.StatusOK)
+	r := env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password}).wantStatus(t, http.StatusOK)
 	tk := r.tok(t)
 	second := r.hostCookieValue(t, env.sessionRow(t, tk.Session.UUID).ExpiresAt.Time)
 	if second == first {
@@ -207,11 +214,11 @@ func TestHostCookie_SetOnHostSignIn(t *testing.T) {
 	seen := env.mail.count(a.Email)
 	env.do(t, http.MethodPost, "/v1/auth/email-code/request", "", map[string]string{"email": a.Email}).wantStatus(t, http.StatusNoContent)
 	code := env.mail.codeAfter(t, a.Email, seen)
-	r = env.do(t, http.MethodPost, "/v1/auth/email-code/verify", "", map[string]string{"email": a.Email, "code": code}).wantStatus(t, http.StatusOK)
+	r = env.hostSignIn(t, "/v1/auth/email-code/verify", map[string]string{"email": a.Email, "code": code}).wantStatus(t, http.StatusOK)
 	r.hostCookieValue(t, env.sessionRow(t, r.tok(t).Session.UUID).ExpiresAt.Time)
 
 	// Guest sign-in.
-	r = env.do(t, http.MethodPost, "/v1/auth/anonymous", "", map[string]string{"device_id": uniq("dev")}).wantStatus(t, http.StatusCreated)
+	r = env.hostSignIn(t, "/v1/auth/anonymous", map[string]string{"device_id": uniq("dev")}).wantStatus(t, http.StatusCreated)
 	r.hostCookieValue(t, env.sessionRow(t, r.tok(t).Session.UUID).ExpiresAt.Time)
 
 	// OIDC: the session is created at the callback and its cookie is set by
@@ -222,13 +229,14 @@ func TestHostCookie_SetOnHostSignIn(t *testing.T) {
 	if status != http.StatusFound || frag.Get("handoff") == "" {
 		t.Fatalf("callback = %d %q", status, loc)
 	}
-	r = env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(frag.Get("handoff"))).wantStatus(t, http.StatusOK)
+	r = env.hostSignIn(t, "/v1/auth/handoff", handoffBody(frag.Get("handoff"))).wantStatus(t, http.StatusOK)
 	r.hostCookieValue(t, env.sessionRow(t, r.tok(t).Session.UUID).ExpiresAt.Time)
 
 	// A session signed in to a client app carries the client's audience: no
 	// cookie, and no reference row.
 	c := env.seedClient(t, false)
-	r = env.loginRaw(t, a.Email, a.Password, map[string]string{"app": c.slug}).wantStatus(t, http.StatusOK)
+	r = env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password, "app": c.slug}).
+		wantStatus(t, http.StatusOK)
 	r.wantNoHostCookie(t, "a client-audience sign-in")
 	if env.cookieDigestOf(t, r.tok(t).Session.UUID) != nil {
 		t.Error("a client-audience session holds a host cookie reference")
@@ -239,6 +247,117 @@ func TestHostCookie_SetOnHostSignIn(t *testing.T) {
 	env.do(t, http.MethodPost, "/v1/session/fork", tk.access(), nil).wantStatus(t, http.StatusOK).wantNoHostCookie(t, "fork")
 	env.do(t, http.MethodPost, "/v1/session/switch", tk.access(), map[string]string{"profile_uuid": tk.Profile.UUID}).
 		wantStatus(t, http.StatusOK).wantNoHostCookie(t, "switch")
+}
+
+// signInRefusals are request shapes that fail the host cookie's request
+// checks: each sign-in still answers its token response, with no cookie.
+var signInRefusals = map[string]map[string]string{
+	"cross-site text/plain":        {"Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain"},
+	"same-site sibling":            {"Sec-Fetch-Site": "same-site"},
+	"foreign Origin":               {"Origin": "https://evil.example.test"},
+	"null Origin":                  {"Origin": "null"},
+	"no fetch metadata, no Origin": {},
+	"same-origin text/plain":       {"Sec-Fetch-Site": "same-origin", "Content-Type": "text/plain"},
+}
+
+// signInPasses are request shapes that pass the request checks: a same-origin
+// call, and, without fetch metadata, the host's own Origin.
+var signInPasses = map[string]map[string]string{
+	"same-origin":                sameOrigin,
+	"host Origin, no fetch data": {"Origin": "http://gui.test"},
+}
+
+// Every sign-in sets the cookie only on a request that passes the request
+// checks; any other request gets its token response and no cookie.
+func TestHostCookie_SignInRequestChecks(t *testing.T) {
+	env.seedClient(t, false)
+	a, _ := env.registerHost(t)
+	pid := env.addProvider(t, config.Provider{JITMode: config.JITModeBYO})
+	device := uniq("dev")
+	var guest struct {
+		DeviceToken string `json:"device_token"`
+	}
+	env.hostSignIn(t, "/v1/auth/anonymous", map[string]string{"device_id": device}).wantStatus(t, http.StatusCreated).into(t, &guest)
+
+	type route struct {
+		name   string
+		status int
+		call   func(t *testing.T, headers map[string]string) *resp
+	}
+	routes := []route{
+		{"login", http.StatusOK, func(t *testing.T, h map[string]string) *resp {
+			return env.hostCall(t, "/v1/auth/login", "", map[string]string{"email": a.Email, "password": a.Password}, h)
+		}},
+		{"register", http.StatusCreated, func(t *testing.T, h map[string]string) *resp {
+			return env.hostCall(t, "/v1/auth/register", "", map[string]string{
+				"email": uniq("user") + "@example.test", "password": testPassword, "given_name": "Test", "family_name": "User",
+			}, h)
+		}},
+		{"email-code verify", http.StatusOK, func(t *testing.T, h map[string]string) *resp {
+			// A fresh account per call: a code request has a per-email cooldown.
+			u := env.register(t)
+			env.verifyRegisteredEmail(t, u)
+			seen := env.mail.count(u.Email)
+			env.do(t, http.MethodPost, "/v1/auth/email-code/request", "", map[string]string{"email": u.Email}).wantStatus(t, http.StatusNoContent)
+			code := env.mail.codeAfter(t, u.Email, seen)
+			return env.hostCall(t, "/v1/auth/email-code/verify", "", map[string]string{"email": u.Email, "code": code}, h)
+		}},
+		{"new guest", http.StatusCreated, func(t *testing.T, h map[string]string) *resp {
+			return env.hostCall(t, "/v1/auth/anonymous", "", map[string]string{"device_id": uniq("dev")}, h)
+		}},
+		{"guest device token", http.StatusOK, func(t *testing.T, h map[string]string) *resp {
+			return env.hostCall(t, "/v1/auth/anonymous", "", map[string]string{"device_id": device, "device_token": guest.DeviceToken}, h)
+		}},
+		{"handoff", http.StatusOK, func(t *testing.T, h map[string]string) *resp {
+			env.idpReturns(t, idpIdentity(uniq("hc")+"@example.test", true), auth.StatePayload{})
+			status, frag, loc := env.callback(t, pid)
+			if status != http.StatusFound || frag.Get("handoff") == "" {
+				t.Fatalf("callback = %d %q", status, loc)
+			}
+			return env.hostCall(t, "/v1/auth/handoff", "", handoffBody(frag.Get("handoff")), h)
+		}},
+	}
+	for _, rt := range routes {
+		for name, headers := range signInRefusals {
+			r := rt.call(t, headers).wantStatus(t, rt.status)
+			r.tok(t)
+			r.wantNoHostCookie(t, rt.name+" "+name)
+		}
+		for name, headers := range signInPasses {
+			r := rt.call(t, headers).wantStatus(t, rt.status)
+			if cs := r.hostCookies(); len(cs) != 2 {
+				t.Fatalf("%s %s: host cookies = %v, want 2", rt.name, name, r.header.Values("Set-Cookie"))
+			}
+			r.hostCookieValue(t, env.sessionRow(t, r.tok(t).Session.UUID).ExpiresAt.Time)
+		}
+	}
+}
+
+// The first-run bootstrap applies the same request checks; each request
+// shape bootstraps a fresh database.
+func TestHostCookie_BootstrapRequestChecks(t *testing.T) {
+	bootstrap := func(t *testing.T, headers map[string]string) *resp {
+		t.Helper()
+		s := freshStack(t)
+		s.seedClient(t, false)
+		token := s.mintSetupToken(t)
+		h := map[string]string{"X-Setup-Token": token}
+		for k, v := range headers {
+			h[k] = v
+		}
+		r := s.hostCall(t, "/v1/bootstrap", "", bootstrapBody("admin@operator.test", orgOperator()), h).
+			wantStatus(t, http.StatusCreated)
+		r.tok(t)
+		return r
+	}
+	for name, headers := range signInRefusals {
+		bootstrap(t, headers).wantNoHostCookie(t, "bootstrap "+name)
+	}
+	for name, headers := range signInPasses {
+		if cs := bootstrap(t, headers).hostCookies(); len(cs) != 2 {
+			t.Fatalf("bootstrap %s: host cookies = %d, want 2", name, len(cs))
+		}
+	}
 }
 
 // A client app (AUTH_HOST_URL set) never issues the cookie, and neither does
@@ -507,7 +626,8 @@ func TestHostCookie_Logout(t *testing.T) {
 func TestHostCookie_HostScoping(t *testing.T) {
 	c := env.seedClient(t, false)
 	_, cookie := env.registerHost(t)
-	r := env.loginRaw(t, env.register(t).Email, testPassword, nil).wantStatus(t, http.StatusOK)
+	r := env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": env.register(t).Email, "password": testPassword}).
+		wantStatus(t, http.StatusOK)
 	cs := r.hostCookies()
 	if len(cs) != 2 {
 		t.Fatalf("host cookies = %v", r.header.Values("Set-Cookie"))
