@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 7
-    tasks_added: 15
+    tasks_added: 16
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -484,5 +484,22 @@ phases:
       slug: remediation-07
       title: Remediation Round 1
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 5
-      tasks: []
+      tasks:
+        - number: 1
+          slug: least-privilege-client-app-grants
+          title: Remove Secret And Unused Table Access From Client App Role Grants
+          path: phase-14-remediation-07/001-least-privilege-client-app-grants.md
+          done: false
+          tier: opus-med
+          findings:
+            - 12Fo
+            - KR4f
+            - 3HSU
+            - U6fN
+          git:
+            branch: null
+            commit: []
+            merge: null
