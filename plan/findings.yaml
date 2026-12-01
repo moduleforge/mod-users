@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: CORS probe admits archived apps' origins
-      id: 0FYF
-      date: "2026-12-01"
-      tags:
-        - type:security
-        - plan/phase:auth-host-server
-        - priority:low
-        - effort:small
-      text: 'severity: suggestion, confidence: medium, concern: security (agent-authored review data). model/queries/app_client_origins.sql:23-27 AppClientOriginExists does not require the owning app to be unarchived, so archived apps'' registered origins keep cross-origin access to /v1/auth/token, /v1/auth/handoff and /v1/session/* though authorize/audience policy treat the app as gone. Recommendation: join the app entity requiring archived_at IS NULL (matching LiveClient in authenticator.go audienceFactsSQL) or remove origins at archive. Report: lens-security-20261201T203000Z-f4fkso.yaml (security-003).'
     - title: Authorize limiter refuses all when table full
       id: Bf3a
       date: "2026-12-01"
@@ -535,4 +526,16 @@ closed:
         session gate shares the same function (host_session.go:80). The service now carries HostOrigin
         on the issued cookie (api/internal/service/host_cookie.go). Tests in host_cookie_test.go and
         api/internal/integration/host_cookie_integration_test.go; sessions-and-tokens.md:218 documents it.
+      date: "2026-12-01"
+    - id: 0FYF
+      title: CORS probe admits archived apps' origins
+      disposition: dismissed
+      reason: |-
+        Already fixed by merge 364cf9cf (phase-11 task 002). AppClientOriginExists
+        (model/queries/app_client_origins.sql:23-26) now calls mod_users.app_client_origin_is_live,
+        defined in model/migrations/sql/0100_baseline.sql:1183-1197 as an EXISTS join of
+        app_client_origins to public.entities with archived_at IS NULL; NewClientOriginLookup
+        (api/internal/server/client_cors.go) uses it. Integration test
+        TestClientOriginCORS_ArchivedAppGetsNoHeaders (refusals_integration_test.go:64). The sibling
+        predicate AnyAppClientOriginRegistered still counts archived apps; that is lk0f.
       date: "2026-12-01"
