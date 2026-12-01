@@ -160,7 +160,7 @@ phases:
             branch: plan/managed-login-auth-host-05-003
             commit:
                 - 708c526e
-            merge: null
+            merge: 4f77764d38ccdcb4854d2cc29ac59bfb4e390271
         - number: 4
           slug: reword-session-and-cookie-contract
           title: Reword Session And Cookie Contract Language
