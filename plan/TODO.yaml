@@ -334,6 +334,7 @@ phases:
           path: phase-11-remediation-04/003-authorize-limiter-full-store.md
           done: false
           tier: sonnet-med
+          digest: Removed the fail-closed refusal and the O(n) sweep from the authorize limiter. A full store now evicts the earliest-window entry in constant time, and the limit, window and capacity semantics are otherwise unchanged. The type comments describe the new behavior.
           findings:
             - Bf3a
             - MibU
