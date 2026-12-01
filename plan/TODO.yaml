@@ -525,13 +525,15 @@ phases:
           slug: readme-cors-authorize-exclusion
           title: State The Authorize Exclusion In README Client-Origin CORS Sentences
           path: phase-14-remediation-07/003-readme-cors-authorize-exclusion.md
-          done: false
+          done: true
           tier: sonnet-low
+          digest: Added "except `POST /v1/session/authorize`" to the two README client-origin CORS sentences; no surprises.
           findings:
             - peqg
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-14-003
+            commit:
+                - 256ca5da
             merge: null
         - number: 4
           slug: harden-mode-parity-tests
