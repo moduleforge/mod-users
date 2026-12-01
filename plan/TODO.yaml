@@ -416,6 +416,7 @@ phases:
           path: phase-12-remediation-05/002-nullable-confirmation-profile.md
           done: false
           tier: sonnet-low
+          digest: AuthorizeConfirmation.account.profile is nullable in api/openapi.yaml with a description, matching the Go pointer serialization. make lint passed.
           findings:
             - cc17
           git:
