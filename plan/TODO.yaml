@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 8
-    tasks_added: 19
+    tasks_added: 20
 phases:
     - number: 2
       slug: schema-and-liveness
@@ -554,5 +554,19 @@ phases:
       slug: remediation-08
       title: Remediation Round 8
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 5
-      tasks: []
+      tasks:
+        - number: 1
+          slug: document-host-only-party-policy-writes
+          title: State That Provider-Bound Party Policy And Credential Confinement Writes Are Host-Only
+          path: phase-15-remediation-08/001-document-host-only-party-policy-writes.md
+          done: false
+          tier: sonnet-low
+          findings:
+            - 9db1
+          git:
+            branch: null
+            commit: []
+            merge: null
