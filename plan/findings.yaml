@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Document sibling EXECUTE grants on definers
-      id: DGrm
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - priority:medium
-        - plan/phase:auth-host-server
-        - effort:unspecified
-      text: 'Sibling hosts (app-mfmanager, app-mftodo) need explicit EXECUTE grants on mod_users.owning_party_gate, mod_users.session_liveness and mod_users.access_row_permitted, because PUBLIC execute on the definer functions is revoked. No future task names these grants: the host-documentation task lists host obligations (origins, invite_only, login grants, audience pins, AUTH_HOST_URL, no signing key) but not the grants, and the pin-readiness task checks consumer notes only generically. Amend those two tasks'' requirements (or add a task) so the consumer docs and upgrade notes state the grants for each sibling role.'
     - title: The AuthorizeConfirmation schema lists accou…
       id: cc17
       date: "2026-12-01"
@@ -540,4 +531,14 @@ closed:
         sessions can no longer deny authorize to everyone (it can at most reset evicted sessions'
         counters, as the type comment states). Covered by TestSessionLimiter
         (api/internal/service/delegation_test.go:13).
+      date: "2026-12-01"
+    - id: DGrm
+      title: Document sibling EXECUTE grants on definers
+      disposition: dismissed
+      reason: |-
+        Already planned: phase-05/003-document-auth-host requirement 5 makes docs/consumer-upgrade-notes.md
+        state that sibling hosts (app-mfmanager, app-mftodo) need explicit EXECUTE grants on
+        mod_users.owning_party_gate, mod_users.session_liveness and mod_users.access_row_permitted (all
+        REVOKEd from PUBLIC), in the consumer notes and the auth-host docs; phase-07/001-verify-pin-readiness
+        requirement 5 checks exactly that statement. The task amendment the finding asks for is in place.
       date: "2026-12-01"
