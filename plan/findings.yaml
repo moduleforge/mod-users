@@ -150,6 +150,15 @@ items:
         - priority:medium
         - effort:small
       text: 'severity: minor, confidence: medium, concern: security (agent-authored review data). api/internal/service/authorize_limit.go:52-58: sessionLimiter.allow refuses every new session once 65536 distinct sessions hold an open one-minute window; guest sessions are freely creatable via POST /v1/auth/anonymous, so a distributed attacker can deny authorize to all users. Recommendation: evict oldest entry (LRU/earliest window) or admit an untracked session when full instead of refusing; pair with the anonymous route''s per-IP limit. Report: lens-security-20261201T203000Z-f4fkso.yaml (security-002).'
+    - title: Document sibling EXECUTE grants on definers
+      id: DGrm
+      date: "2026-12-01"
+      tags:
+        - type:documentation
+        - priority:medium
+        - plan/phase:auth-host-server
+        - effort:unspecified
+      text: 'Sibling hosts (app-mfmanager, app-mftodo) need explicit EXECUTE grants on mod_users.owning_party_gate, mod_users.session_liveness and mod_users.access_row_permitted, because PUBLIC execute on the definer functions is revoked. No future task names these grants: the host-documentation task lists host obligations (origins, invite_only, login grants, audience pins, AUTH_HOST_URL, no signing key) but not the grants, and the pin-readiness task checks consumer notes only generically. Amend those two tasks'' requirements (or add a task) so the consumer docs and upgrade notes state the grants for each sibling role.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
