@@ -36,6 +36,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: The host MFManager must pin its own AUTH_ACCEPTED_AUDIENCES is documented as a requirement, but startup enforces only the client-app side.
+    - title: No followups were filed or fixed.
+      id: QKvS
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:security-parity-and-docs
+        - priority:unspecified
+        - effort:unspecified
+      text: No followups were filed or fixed.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
