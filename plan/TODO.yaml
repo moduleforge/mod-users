@@ -186,7 +186,7 @@ phases:
           tier: sonnet-high
           digest: Docs already covered the model in sessions-and-tokens, cors, consumer notes and README. Gaps in architecture.md filled (overview host model, D18/D25 completion, new D32-D36 decisions); one wording fix in mod-users-spec.md. Validation greps passed for the scoped words; forbidden-word hits remain in README, cors.md and consumer-upgrade-notes.md outside this task's scope.
           git:
-            branch: null
+            branch: plan/managed-login-auth-host-06-001
             commit: []
             merge: null
     - number: 7
