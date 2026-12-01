@@ -30,3 +30,7 @@ Confirm the plan branch is ready for downstream repos (app-mfmanager, app-mftodo
 - `versions.lock.yaml`, `docs/mf-standards/versions-lockfile.md` — pin mechanics.
 - `AGENTS.md` — build, test, integration and worktree conventions.
 - `moduleforge.module.yaml`, `api/handlers/handlers.go`.
+
+## Status
+
+succeeded (2026-12-01). make build/test/lint pass; integration suites (authz, config, integration) pass on an ephemeral postgres:16. docs/consumer-upgrade-notes.md already states the sibling-host EXECUTE grants, remote-mode grants and baseline drop-and-recreate; no doc gap found. Pins show drift only (3 pins, local siblings ahead); no sibling change relied on. Consumer smoke build not run.
