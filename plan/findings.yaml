@@ -9,18 +9,6 @@ items:
         - priority:medium
         - effort:small
       text: 'ImpersonationService.Start (api/internal/service/impersonation.go) accepts a caller session that is a delegated child (sessions.parent_session_id set). The impersonation child it creates has app_id NULL, so its token carries the host''s default audience: a client-app token (aud = the client app slug) that reaches POST /v1/impersonations at the host can yield a host-audience session, which docs/mf-standards/architecture/auth-host-design.md forbids ("no route yields a host-audience session from a client-audience or delegated source token"). It needs the impersonate grant and a fresh auth_time, and the audience gate that refuses client audiences outside /v1/session/* closes the route, but the service itself does not refuse it, and the mod_users.sessions_check_invariants trigger allows an impersonation whose impersonator_session_id is a delegated child. Recommendation: refuse in Start with ErrImpersonationNotAllowed when the caller''s session has a parent_session_id (and optionally add the invariant to the trigger), with an integration test.'
-    - title: Child token lands by chain, not parent
-      id: PzYU
-      date: "2026-11-30"
-      tags:
-        - type:enhancement
-        - plan/phase:auth-host-server
-        - priority:medium
-        - effort:medium
-      text: |-
-        SessionService.DelegateInTx (api/internal/service/delegation.go) gates and observes a new delegated child as the profile the caller's host token acts as when the client app admits it, but the token POST /v1/auth/handoff then issues (SessionService.ExchangeHandoff, api/internal/service/session_flows.go) acts as the landing-chain profile (factor credential default, user default, personal, only available), because mod_users.auth_challenges has no column carrying the chosen profile. A user acting as a party profile at the host can therefore land on the personal profile in the client app; the client can switch with POST /v1/session/switch. docs/mf-standards/architecture/auth-host-design.md does not specify the child's acting profile.
-
-        Open question (quoted evaluation data): Should a delegated child session act as the profile the host token is acting as, or land by the normal landing chain? Options: (1) Act as the host token's profile when still available at redemption: adds a nullable profile column to the login_handoff challenge in model/migrations/sql/0100_baseline.sql (in place), a sqlc query change and an ExchangeHandoff preference; confirmation and login observation then name the profile the child acts as. (2) Keep the landing chain and document it: no schema change; the confirmation must not name a profile the child may not act as; sessions-and-tokens.md states the rule. Recommended option: (1).
     - title: Authorize 401 error code
       id: plVm
       date: "2026-12-01"
@@ -519,4 +507,9 @@ closed:
       title: Business routes write mod_users in client app
       disposition: promoted
       ref: VJ5p
+      date: "2026-12-01"
+    - id: PzYU
+      title: Child token lands by chain, not parent
+      disposition: promoted
+      ref: PzYU
       date: "2026-12-01"
