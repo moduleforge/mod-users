@@ -108,11 +108,19 @@ func main() {
 	// Merge env-declared providers with the DB-persisted override layer
 	// (phase 9.11a) so a prior admin edit sticks across restarts.
 	// LoadMergedProviders is idempotent with no DB rows — boots without
-	// oidc_providers entries produce a registry identical to env.
-	merged, err := config.LoadMergedProviders(ctx, cfg.Providers, queries)
-	if err != nil {
-		slog.ErrorContext(ctx, "oidc provider merge failed", "error", err)
-		os.Exit(1)
+	// oidc_providers entries produce a registry identical to env. A client
+	// app of a remote authorization host runs no OIDC sign-in and reads no
+	// oidc_providers row (MergeEnvProviders), so its database role needs no
+	// access to the table or to the client secrets it holds.
+	var merged map[string]*config.MergedProvider
+	if cfg.Auth.RemoteHost() != nil {
+		merged = config.MergeEnvProviders(cfg.Providers)
+	} else {
+		merged, err = config.LoadMergedProviders(ctx, cfg.Providers, queries)
+		if err != nil {
+			slog.ErrorContext(ctx, "oidc provider merge failed", "error", err)
+			os.Exit(1)
+		}
 	}
 	cfg.Providers = config.MergedRegistry(merged)
 
@@ -145,6 +153,7 @@ func main() {
 	// oidc_config row and the derived BootState; RequireOIDCConfirmed
 	// reads its CurrentState closure on every /v1/* request.
 	onboarding := handlers.NewOIDCConfigHandler(handlers.OIDCConfigDeps{
+		Remote:       cfg.Auth.RemoteHost(),
 		Queries:      queries,
 		OAuth:        oauth,
 		EnvRegistry:  cfg.Providers,
@@ -182,7 +191,11 @@ func main() {
 	// escape hatch — revert to Phase 9.1's fail-fast if the OIDC state is
 	// unconfirmed; onboarding endpoints are NOT mounted regardless of
 	// whether this exits.
-	if cfg.Onboarding.TokenDisplay == config.TokenDisplayNone {
+	switch {
+	case onboarding.IsRemoteHost():
+		// A client app of a remote authorization host has no onboarding: no
+		// setup token is minted or shown and the OIDC state is not enforced.
+	case cfg.Onboarding.TokenDisplay == config.TokenDisplayNone:
 		if !onboarding.CurrentState().Confirmed() {
 			slog.ErrorContext(ctx, "TOKEN_DISPLAY=none and OIDC state is unconfirmed — exiting per fail-fast policy",
 				"state", string(onboarding.CurrentState()),
@@ -202,7 +215,7 @@ func main() {
 				"bootstrap_pending", true,
 			)
 		}
-	} else {
+	default:
 		// Ensure the setup token is active iff the state calls for
 		// it. EnsureSetupToken returns a non-empty plaintext in two
 		// cases: first-boot (no prior hash) and restart-while-active
@@ -379,7 +392,10 @@ func main() {
 		)
 	}
 
-	// Build server + router.
+	// Build server + router. The client-origin lookup drives the host's
+	// dynamic CORS policy for registered client origins (ignored on a client
+	// app); server.New reads it from cfg.
+	cfg.SetClientOriginLookup(server.NewClientOriginLookup(pool))
 	srv, r := server.New(cfg)
 
 	// Health endpoints (unauthenticated).
@@ -412,6 +428,7 @@ func main() {
 	// administrator's own (POST /v1/impersonations); its lifetimes ride on the
 	// session configuration.
 	impersonationSvc := usersservice.NewImpersonationService(pool, queries, az, observerGroup, sessionSvc)
+	remoteHost := cfg.Auth.RemoteHost()
 
 	// The party profile lifecycle: invitations, managed users, departure
 	// cleanup. Other modules (mod-billing seats) subscribe with
@@ -431,15 +448,15 @@ func main() {
 
 	// Handlers.
 	authHandler := authhandlers.New(
-		pool, queries, coreQueries, userSvc, credSvc, challengeSvc, sessionSvc, oauth, emailSender, cfg.Server.GUIBaseURL,
+		pool, queries, coreQueries, userSvc, credSvc, challengeSvc, sessionSvc, oauth, emailSender, cfg.Server.GUIBaseURL, remoteHost,
 	)
 	oidcHandler := authhandlers.NewOIDCHandler(
 		pool, queries, coreQueries, oauth, auth.NewOIDCResolver(queries),
 		userSvc, credSvc, challengeSvc, sessionSvc, observerGroup, cfg,
 	)
-	meHandler := me.NewMeHandler(userSvc, profileSvc)
-	sessionHandler := session.NewSessionHandler(sessionSvc)
-	impersonationHandler := handlers.NewImpersonationHandler(impersonationSvc)
+	meHandler := me.NewMeHandler(userSvc, profileSvc, remoteHost)
+	sessionHandler := session.NewSessionHandler(sessionSvc, remoteHost, authenticator)
+	impersonationHandler := handlers.NewImpersonationHandler(impersonationSvc, remoteHost)
 	principalsHandler := principals.NewPrincipalsHandler(userSvc)
 	partiesHandler := parties.NewPartiesHandler(profileSvc, partyPolicySvc)
 	bootstrapHandler := handlers.NewBootstrapHandler(bootstrapSvc, onboarding)
@@ -473,7 +490,7 @@ func main() {
 	// is effectively a no-op (we already exited on unconfirmed state),
 	// but attaching it unconditionally keeps behavior consistent and
 	// cheap (a CurrentState() read is a single atomic pointer load).
-	requireConfirmed := auth.RequireOIDCConfirmed(onboarding.CurrentState)
+	requireConfirmed := auth.RequireOIDCConfirmed(onboarding.CurrentState, remoteHost)
 	requireAuth := auth.NewRequireAuth(authenticator)
 
 	// Public auth routes: no authentication middleware.
@@ -482,12 +499,13 @@ func main() {
 		authhandlers.RegisterRoutes(r, authHandler, oidcHandler)
 	})
 
-	// Session routes: bearer-authenticated, including the OIDC step-up start.
+	// Session routes: RegisterSessionRoutes authenticates them itself (a
+	// bearer token, which may carry a registered client app's audience here
+	// and nowhere else; on authorize and logout, the host cookie when no
+	// bearer is presented), including the OIDC step-up start.
 	r.Route("/v1/session", func(r chi.Router) {
 		r.Use(requireConfirmed)
-		r.Use(requireAuth)
-		session.RegisterSessionRoutes(r, sessionHandler)
-		r.Post("/step-up/oidc/{provider}/start", oidcHandler.StepUpStart)
+		session.RegisterSessionRoutes(r, sessionHandler, oidcHandler)
 	})
 
 	// Impersonation: start (POST /), renew and end the caller's impersonation
@@ -504,8 +522,7 @@ func main() {
 	r.Route("/v1/me", func(r chi.Router) {
 		r.Use(requireConfirmed)
 		r.Use(requireAuth)
-		me.RegisterMeRoutes(r, meHandler)
-		r.Post("/credentials/oidc/{provider}/start", oidcHandler.LinkStart)
+		me.RegisterMeRoutes(r, meHandler, oidcHandler)
 	})
 
 	r.Route("/v1/principals", func(r chi.Router) {

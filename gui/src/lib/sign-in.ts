@@ -13,6 +13,10 @@ import { USERS_GUI_ROUTES } from './routes';
 const BYO_IDENTITY_DISABLED = 'users.byo_identity_disabled';
 const APP_LOGIN_NOT_GRANTED = 'users.app_login_not_granted';
 
+/** Copy for `users.app_login_not_granted`, shared by the sign-in forms and the authorize page. */
+export const APP_LOGIN_NOT_GRANTED_COPY =
+  'Your account has not been granted access to this application.';
+
 /**
  * Readable copy for the sign-in error codes. The code set is open on the wire,
  * so a code not listed here falls through to the caller's own fallback rather
@@ -22,8 +26,7 @@ const SIGN_IN_ERROR_COPY: Record<string, string> = {
   [USERS_ERROR_CODES.invalidCredentials]: 'Invalid email or password.',
   [BYO_IDENTITY_DISABLED]:
     'This site does not allow signing in or creating an account with your own email address.',
-  [APP_LOGIN_NOT_GRANTED]:
-    'Your account has not been granted access to this application.',
+  [APP_LOGIN_NOT_GRANTED]: APP_LOGIN_NOT_GRANTED_COPY,
   [USERS_ERROR_CODES.profileUnavailable]:
     'The profile for this account is not available right now.',
 };

@@ -104,18 +104,22 @@ type livenessResult struct {
 	IsUser                  bool
 	IsGuest                 bool
 	EmailVerified           bool
-	// AudienceRegistered is true when no app-slug check was requested or one
-	// of the requested slugs is a registered app's.
-	AudienceRegistered bool
+	// Audience holds the facts about the audience values the query was
+	// asked to check (all false when none were).
+	Audience audienceFacts
 	// InviteOnly is true when the session's app is invite-only; the
 	// authenticator then checks the `login` gate for the acting profile.
 	InviteOnly bool
+	// GateAppIDs are the invite-only apps among a client-credentials token's
+	// audience values; the authenticator checks the `login` gate for the
+	// acting profile on each.
+	GateAppIDs []int64
 }
 
-// livenessFn runs the liveness query for a verified carrier. appSlugs, when
-// non-empty, are audience values to check against registered app slugs in
-// the same round trip.
-type livenessFn func(ctx context.Context, c *carrier, appSlugs []string) (livenessResult, error)
+// livenessFn runs the liveness query for a verified carrier. audSlugs, when
+// non-empty, are audience values whose registry facts (registered app,
+// client app) the same round trip reads.
+type livenessFn func(ctx context.Context, c *carrier, audSlugs []string) (livenessResult, error)
 
 // Authenticator authenticates bearer access tokens: it verifies the EdDSA
 // carrier offline, then checks the session (sid) or credential (cid) and the
@@ -154,8 +158,8 @@ func NewAuthenticatorWithAppGate(pool *pgxpool.Pool, verifier *Verifier, cfg con
 }
 
 // bearerToken extracts the token of an "Authorization: Bearer <token>"
-// header, or returns ErrNoAuthHeader. No route reads an authentication
-// cookie.
+// header, or returns ErrNoAuthHeader. The authenticator reads no cookie: only
+// authorize and logout read the host cookie, through their own gate.
 func bearerToken(r *http.Request) (string, error) {
 	h := r.Header.Get("Authorization")
 	if !strings.HasPrefix(h, "Bearer ") {
@@ -169,7 +173,9 @@ func bearerToken(r *http.Request) (string, error) {
 }
 
 // Authenticate resolves the request's bearer token to a live Identity. It
-// does not touch the response writer.
+// does not touch the response writer. A token carrying a registered client
+// app's audience is refused (ErrInvalidToken); AuthenticateSessionRoute is
+// the variant for the session routes, which accept it.
 //
 // Errors:
 //   - ErrNoAuthHeader: missing or non-Bearer Authorization header.
@@ -179,6 +185,18 @@ func bearerToken(r *http.Request) (string, error) {
 //     revoked, expired or not the token's, or the profile is unavailable.
 //   - any other error: a database fault (treat as 500).
 func (a *Authenticator) Authenticate(r *http.Request) (*Identity, error) {
+	return a.authenticate(r, false)
+}
+
+// AuthenticateSessionRoute is Authenticate for the session routes
+// (/v1/session): on an authorization host it also accepts a token carrying a
+// registered client app's audience, which acts only on its own session, and
+// marks the Identity ClientAudience.
+func (a *Authenticator) AuthenticateSessionRoute(r *http.Request) (*Identity, error) {
+	return a.authenticate(r, true)
+}
+
+func (a *Authenticator) authenticate(r *http.Request, sessionRoute bool) (*Identity, error) {
 	raw, err := bearerToken(r)
 	if err != nil {
 		return nil, err
@@ -188,19 +206,17 @@ func (a *Authenticator) Authenticate(r *http.Request) (*Identity, error) {
 	if err != nil {
 		return nil, ErrInvalidToken
 	}
-	audOK, appSlugs := a.audience.check(c.Audience)
-	if !audOK && len(appSlugs) == 0 {
+	reject, audSlugs := a.audience.lookup(c.Audience, sessionRoute)
+	if reject {
 		return nil, ErrInvalidToken
 	}
-	if audOK {
-		appSlugs = nil
-	}
 
-	res, err := a.liveness(r.Context(), c, appSlugs)
+	res, err := a.liveness(r.Context(), c, audSlugs)
 	if err != nil {
 		return nil, fmt.Errorf("auth: liveness: %w", err)
 	}
-	if !res.AudienceRegistered {
+	aud := a.audience.decide(c.Audience, res.Audience, sessionRoute)
+	if !aud.Accepted {
 		return nil, ErrInvalidToken
 	}
 	if res.Status != livenessStatusOK {
@@ -224,30 +240,64 @@ func (a *Authenticator) Authenticate(r *http.Request) (*Identity, error) {
 		ImpersonatorPrincipalID: res.ImpersonatorPrincipalID,
 		IsGuest:                 res.IsGuest,
 		EmailVerified:           res.EmailVerified,
+		ClientAudience:          aud.Client,
 	}
 	if res.IsUser {
 		id.PrincipalKind = PrincipalKindUser
-	}
-	if res.InviteOnly {
-		if err := a.checkAppGate(r.Context(), id); err != nil {
-			return nil, err
-		}
 	}
 	if c.CredentialUUID != uuid.Nil {
 		// Client credentials: the credential row has no amr or auth_time;
 		// both come from the token (amr ["swk"], auth_time = issue time).
 		id.AMR = c.AMR
 		id.AuthTime = c.AuthTime
+		// The per-request gate of a client-credentials token is the login
+		// gate of each invite-only app among its audience values.
+		for _, appID := range res.GateAppIDs {
+			if err := a.checkAppGate(r.Context(), id, appID); err != nil {
+				return nil, err
+			}
+		}
+		return id, nil
+	}
+	if res.InviteOnly {
+		if err := a.checkAppGate(r.Context(), id, id.AppID); err != nil {
+			return nil, err
+		}
 	}
 	return id, nil
 }
 
-// sessionLivenessSQL runs mod_users.session_liveness and, in the same
-// statement, reads the user flags the Identity needs and (when $4 is
-// non-empty) whether an audience value is a registered, non-archived app
-// slug (an app's archived_at lives on its entities row). One round
-// trip per request (decision U5).
-const sessionLivenessSQL = `
+// audienceFactsSQL reads, in the liveness statement, the facts the host's
+// audience policy needs about the audience values in $4 (audienceFacts, in
+// field order): a registered, unarchived app slug (an app's archived_at lives
+// on its entities row); an app with a registered client origin; an unarchived
+// app with a registered client origin. Each is an indexed probe
+// (public.apps.slug, app_client_origins (app_id, origin)).
+const audienceFactsSQL = `
+       EXISTS (SELECT 1 FROM public.apps a
+                 JOIN public.entities ae ON ae.id = a.id
+                WHERE a.slug = ANY($4::text[])
+                  AND ae.archived_at IS NULL),
+       EXISTS (SELECT 1 FROM mod_users.app_client_origins o
+                 JOIN public.apps a ON a.id = o.app_id
+                WHERE a.slug = ANY($4::text[])),
+       EXISTS (SELECT 1 FROM mod_users.app_client_origins o
+                 JOIN public.apps a ON a.id = o.app_id
+                 JOIN public.entities ae ON ae.id = a.id
+                WHERE a.slug = ANY($4::text[])
+                  AND ae.archived_at IS NULL)`
+
+// noAudienceFactsSQL stands in for audienceFactsSQL when the policy needs no
+// facts (a client app, whose pinned audience is decided offline). It reads no
+// registry table, so a client app's role needs no access to one.
+const noAudienceFactsSQL = `
+       false, false, false`
+
+// sessionLivenessColumns runs mod_users.session_liveness and, in the same
+// statement, reads the user flags the Identity needs, the audience facts
+// (%s) and whether the session's app is invite-only. One round trip per
+// request (decision U5).
+const sessionLivenessColumns = `
 SELECT l.status,
        l.session_id,
        l.principal_id,
@@ -263,20 +313,18 @@ SELECT l.status,
        EXISTS (SELECT 1 FROM mod_users.user_identifiers i
                 WHERE i.user_id = l.principal_id
                   AND i.kind = 'email'
-                  AND i.verified_at IS NOT NULL),
-       (cardinality($4::text[]) = 0
-        OR EXISTS (SELECT 1 FROM public.apps a
-                   JOIN public.entities ae ON ae.id = a.id
-                   WHERE a.slug = ANY($4::text[])
-                     AND ae.archived_at IS NULL)),
+                  AND i.verified_at IS NOT NULL),%s,
        COALESCE(app.invite_only, false)
 FROM mod_users.session_liveness($1::uuid, $2::uuid, $3::uuid) l
 LEFT JOIN mod_users.users u ON u.entity_id = l.principal_id
 LEFT JOIN public.apps app ON app.id = l.app_id`
 
-// credentialLivenessSQL is sessionLivenessSQL's counterpart for
-// client-credentials tokens, over mod_users.credential_liveness.
-const credentialLivenessSQL = `
+// credentialLivenessColumns is sessionLivenessColumns' counterpart for
+// client-credentials tokens, over mod_users.credential_liveness. In place of
+// the session's app it reads the invite-only apps among the token's audience
+// values ($4), looked up by slug through public.apps: the client-credentials
+// use-time gate.
+const credentialLivenessColumns = `
 SELECT l.status,
        l.credential_id,
        l.principal_id,
@@ -288,24 +336,29 @@ SELECT l.status,
        EXISTS (SELECT 1 FROM mod_users.user_identifiers i
                 WHERE i.user_id = l.principal_id
                   AND i.kind = 'email'
-                  AND i.verified_at IS NOT NULL),
-       (cardinality($4::text[]) = 0
-        OR EXISTS (SELECT 1 FROM public.apps a
-                   JOIN public.entities ae ON ae.id = a.id
-                   WHERE a.slug = ANY($4::text[])
-                     AND ae.archived_at IS NULL))
+                  AND i.verified_at IS NOT NULL),%s,
+       ARRAY(SELECT a.id FROM public.apps a
+              WHERE a.slug = ANY($4::text[])
+                AND a.invite_only
+              ORDER BY a.id)
 FROM mod_users.credential_liveness($1::uuid, $2::uuid, $3::uuid) l
 LEFT JOIN mod_users.users u ON u.entity_id = l.principal_id`
+
+// The four liveness statements: session or credential, with or without the
+// audience facts. The session statement without facts takes no $4.
+var (
+	sessionLivenessSQL           = fmt.Sprintf(sessionLivenessColumns, audienceFactsSQL)
+	sessionLivenessNoFactsSQL    = fmt.Sprintf(sessionLivenessColumns, noAudienceFactsSQL)
+	credentialLivenessSQL        = fmt.Sprintf(credentialLivenessColumns, audienceFactsSQL)
+	credentialLivenessNoFactsSQL = fmt.Sprintf(credentialLivenessColumns, noAudienceFactsSQL)
+)
 
 // poolLiveness returns the production livenessFn over pool. Every value is
 // bound as a parameter, never interpolated.
 func poolLiveness(pool *pgxpool.Pool) livenessFn {
-	return func(ctx context.Context, c *carrier, appSlugs []string) (livenessResult, error) {
+	return func(ctx context.Context, c *carrier, audSlugs []string) (livenessResult, error) {
 		if pool == nil {
 			return livenessResult{}, errors.New("no database pool")
-		}
-		if appSlugs == nil {
-			appSlugs = []string{}
 		}
 		var (
 			res                                       livenessResult
@@ -313,19 +366,35 @@ func poolLiveness(pool *pgxpool.Pool) livenessFn {
 			profileID, partyID, impersonatorID, appID *int64
 			acr                                       *int16
 			authTime                                  *time.Time
+			f                                         = &res.Audience
 		)
 		var err error
 		if c.SessionUUID != uuid.Nil {
-			err = pool.QueryRow(ctx, sessionLivenessSQL,
-				c.SessionUUID, c.PrincipalUUID, c.ProfileUUID, appSlugs,
-			).Scan(&res.Status, &sessionID, &principalID, &profileID, &partyID,
+			dest := []any{&res.Status, &sessionID, &principalID, &profileID, &partyID,
 				&impersonatorID, &appID, &acr, &res.AMR, &authTime,
-				&res.IsUser, &res.IsGuest, &res.EmailVerified, &res.AudienceRegistered, &res.InviteOnly)
+				&res.IsUser, &res.IsGuest, &res.EmailVerified,
+				&f.Registered, &f.Client, &f.LiveClient, &res.InviteOnly}
+			if len(audSlugs) > 0 {
+				err = pool.QueryRow(ctx, sessionLivenessSQL,
+					c.SessionUUID, c.PrincipalUUID, c.ProfileUUID, audSlugs).Scan(dest...)
+			} else {
+				err = pool.QueryRow(ctx, sessionLivenessNoFactsSQL,
+					c.SessionUUID, c.PrincipalUUID, c.ProfileUUID).Scan(dest...)
+			}
 		} else {
-			err = pool.QueryRow(ctx, credentialLivenessSQL,
-				c.CredentialUUID, c.PrincipalUUID, c.ProfileUUID, appSlugs,
-			).Scan(&res.Status, &credentialID, &principalID, &profileID, &partyID, &acr,
-				&res.IsUser, &res.IsGuest, &res.EmailVerified, &res.AudienceRegistered)
+			dest := []any{&res.Status, &credentialID, &principalID, &profileID, &partyID, &acr,
+				&res.IsUser, &res.IsGuest, &res.EmailVerified,
+				&f.Registered, &f.Client, &f.LiveClient, &res.GateAppIDs}
+			query := credentialLivenessNoFactsSQL
+			if len(audSlugs) > 0 {
+				query = credentialLivenessSQL
+			}
+			aud := c.Audience
+			if aud == nil {
+				aud = []string{}
+			}
+			err = pool.QueryRow(ctx, query,
+				c.CredentialUUID, c.PrincipalUUID, c.ProfileUUID, aud).Scan(dest...)
 		}
 		if err != nil {
 			return livenessResult{}, err
@@ -362,7 +431,9 @@ const lockAppLoginNotGranted = "app_login_not_granted"
 // whenever the session's app has apps.invite_only, a request is live only if
 // Authorize(ctx-with-acting-profile, "login", &app.entity_id) allows it
 // (decision U15), so a revoked or removed `login` grant takes effect on the
-// next request. Without a gate, every invite-only app is refused. An app that
+// next request. A client-credentials token is gated the same way on each
+// invite-only app among its audience values. Without a gate, every
+// invite-only app is refused. An app that
 // is not invite-only costs no extra query. Call it once at startup, before
 // the authenticator serves requests.
 func (a *Authenticator) SetAppGate(az coreAuthz.Authorizer) {
@@ -376,26 +447,28 @@ func isStepUpRequired(err error) bool {
 	return errors.As(err, &action) && action.Action().Code == useraction.StepUpRequired.Code
 }
 
-// checkAppGate applies the invite-only app gate to the authenticated identity.
-// A refusal is the profile-unavailable failure with lock reason
-// app_login_not_granted. An engine step-up refusal (the operator set min_acr
-// or max_auth_age on `login`) propagates unchanged as the action-required error
-// (409 users.step_up_required, rendered by writeAuthError), exactly as
+// checkAppGate applies the invite-only app gate of the app appID to the
+// authenticated identity: the session's app for a session token, each
+// invite-only audience app for a client-credentials token. A refusal is the
+// profile-unavailable failure with lock reason app_login_not_granted. An
+// engine step-up refusal (the operator set min_acr or max_auth_age on
+// `login`) propagates unchanged as the action-required error (409
+// users.step_up_required, rendered by writeAuthError), exactly as
 // SessionService.gateFor does; any other error (a database fault) is wrapped.
-func (a *Authenticator) checkAppGate(ctx context.Context, id *Identity) error {
+func (a *Authenticator) checkAppGate(ctx context.Context, id *Identity, appID int64) error {
 	denied := &NotLiveError{Status: lockAppLoginNotGranted}
-	if a.appGate == nil || id.AppID <= 0 {
+	if a.appGate == nil || appID <= 0 {
 		return denied
 	}
-	appID := id.AppID
 	// WHY no system-actor marker: the candidate is the authenticated caller's
-	// own session (and impersonator, if any), not trusted code.
+	// own session or credential (and impersonator, if any), not trusted code.
 	// IMPLIES: the engine gates the app login check like the request itself:
 	// assurance and owning-party policy apply.
 	candidate := opctx.WithAuthContext(ctx, opctx.AuthContext{
 		PrincipalID:             id.PrincipalID,
 		ProfileID:               id.ProfileID,
 		SessionID:               id.SessionID,
+		CredentialID:            id.CredentialID,
 		ImpersonatorPrincipalID: id.ImpersonatorPrincipalID,
 		ACR:                     id.ACR,
 		AuthTime:                id.AuthTime,

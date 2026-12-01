@@ -206,8 +206,10 @@ export function StepUpDialog({ providers: providedProviders }: StepUpDialogProps
     setBusy(true);
     setError(null);
     try {
-      // Come back to the page the user is on once the provider step-up ends.
-      const here = window.location.pathname;
+      // Come back to the page the user is on, query included, once the
+      // provider step-up ends: a page such as the authorize page carries its
+      // parameters in the query string.
+      const here = window.location.pathname + window.location.search;
       const { authorize_url } = await api.session.stepUp.startOidc(
         provider.id,
         isSafeReturnPath(here) ? here : undefined,

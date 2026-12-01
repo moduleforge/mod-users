@@ -6,7 +6,8 @@
 -- docs/architecture/identity-model.md): users as a principal subtype,
 -- identifiers, credentials with per-kind subtables, challenges, party
 -- authentication policies, credential authorizations, sessions with factors and
--- refresh lineages, the persisted signing key, the availability and liveness
+-- refresh lineages, delegated child sessions, the registered client-app
+-- origins, the host-cookie digests, the persisted signing key, the availability and liveness
 -- functions, and the authorization engine's owning-party gate
 -- (session_meets_party_policy, owning_party_gate, and the list-side row filter
 -- access_row_permitted). The former 0101 to 0104 migrations are folded in. A
@@ -15,13 +16,30 @@
 --
 -- One schema rule: every mod-users table, function and trigger function lives
 -- in the mod_users schema and is referenced schema-qualified. Objects owned by
--- mod-core and mod-authz are referenced public.-qualified. Every function is
--- SECURITY INVOKER and pinned to `search_path = pg_catalog, pg_temp`, so no
--- caller's search_path (including mod-core's SECURITY DEFINER functions that
--- write public.profiles) and no session-temporary relation can redirect a name.
--- The one exception is the public.accessible_user_ids_for_actor stub at the end,
--- which keeps the shape of mod-core's stubs because the access-function
--- generator replaces it at startup.
+-- mod-core and mod-authz are referenced public.-qualified. Every mod_users
+-- function is pinned to `search_path = pg_catalog, pg_temp`, so no caller's
+-- search_path (including mod-core's SECURITY DEFINER functions that write
+-- public.profiles) and no session-temporary relation can redirect a name.
+-- The public.accessible_user_ids_for_actor stub at the end is not pinned: it
+-- keeps the shape of mod-core's stubs because the access-function generator
+-- overwrites its body at startup.
+--
+-- Every function is SECURITY INVOKER but two: mod_users.session_liveness and
+-- mod_users.owning_party_gate are the only SECURITY DEFINER functions in this
+-- file, and the role that owns the mod_users schema (the role that runs these
+-- migrations) owns them. They are the entry points a managed app's database
+-- role reaches with a session token, and that role holds no SELECT on
+-- mod_users.sessions or mod_users.session_factors; the INVOKER helpers they
+-- call run with the owner's privileges inside them. Each carries a comment
+-- stating what it can reveal: session_liveness answers only for a caller that
+-- presents a session's 128-bit uuid, and owning_party_gate answers one
+-- boolean, whether a live session, or an unrevoked and unexpired credential,
+-- whose principal holds the given profile (for an impersonation session, only
+-- its impersonated profile) meets a party's authentication policy. This file revokes
+-- EXECUTE from PUBLIC on both DEFINER functions right after each CREATE and
+-- issues no GRANT: the composing host owns privileges, and grants EXECUTE on
+-- both DEFINER functions, and on every INVOKER wrapper that calls them
+-- (access_row_permitted), to each application role.
 --
 -- SQLSTATE contract raised by this file (Go helpers live in usersservice):
 --   MF101  session invariant violation
@@ -29,7 +47,8 @@
 --   MF103  user invariant violation
 -- Unique violations stay standard 23505; these index names are part of the
 -- contract: user_identifiers_kind_value_uq, cred_oidc_active_issuer_subject_uq,
--- cred_ssh_key_active_fingerprint_uq.
+-- cred_ssh_key_active_fingerprint_uq, sessions_live_child_per_app_uq,
+-- app_client_origins_app_origin_uq, host_session_cookies_hash_uq.
 --
 -- Requires mod-core (principals, profiles, legal_entities, natural_persons,
 -- apps, profile_policy_confirmations, type_is_or_descends_from,
@@ -797,15 +816,40 @@ CREATE INDEX credential_party_authorizations_party_id_idx
 -- impersonator_profile_id the profile the administrator acted as when starting
 -- it (renewal re-authorizes impersonate as that profile, decision I).
 --
+-- A delegated child session is a row for (principal, app_id = the client app)
+-- whose parent_session_id names the host session it was delegated from. It
+-- never nests (the parent has no parent) and is never delegated from or into an
+-- impersonation, its app differs from its parent's, and it expires no later
+-- than its parent. It is created only under a live parent (unrevoked and
+-- unexpired) and never with an acr above its parent's. At most one unrevoked
+-- child exists per (parent, app) (sessions_live_child_per_app_uq, which the
+-- service maps to "reuse the existing child"); CreateDelegatedSession first
+-- revokes an unrevoked but expired child of the pair with the reason
+-- 'expired', so the app opens again while the parent lives. parent_session_id
+-- is RESTRICT: a parent is revoked, never deleted, while a child references it.
+--
 -- Database invariants (SQLSTATE MF101):
 --   1. a session's principal is a user (service accounts authenticate only
 --      through non-interactive credentials; system actors never do);
 --   2. an impersonation session's parent is not itself an impersonation;
 --   3. impersonated_profile_id is held by principal_id, and
 --      impersonator_profile_id by the parent session's principal;
---   4. principal_id and the impersonation columns are immutable;
+--   4. principal_id, the impersonation columns and parent_session_id are
+--      immutable;
 --   5. a factor's credential belongs to the session's principal
---      (session_factors_validate).
+--      (session_factors_validate);
+--   6. a delegated child's parent exists, has the same principal, has no
+--      parent_session_id (no nesting) and no impersonator_session_id (no
+--      delegation from an impersonation), and on insert is unrevoked and
+--      unexpired (read FOR SHARE, so a concurrent revocation of the parent
+--      serializes with the insert); the child has a non-null app_id that
+--      differs from the parent's, is not itself an impersonation (also the
+--      sessions_delegation_not_impersonation CHECK), has an acr no higher
+--      than the parent's on insert, and has expires_at <= the parent's on
+--      insert and on every expires_at update;
+--   7. host_session_cookies rows belong to a host session, one with neither a
+--      parent_session_id nor an impersonator_session_id
+--      (host_session_cookies_check_session).
 CREATE TABLE mod_users.sessions (
   id                      BIGSERIAL PRIMARY KEY,
   uuid                    UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
@@ -813,6 +857,7 @@ CREATE TABLE mod_users.sessions (
   app_id                  BIGINT REFERENCES public.apps(id) ON DELETE RESTRICT,
   impersonated_profile_id BIGINT REFERENCES public.profiles(entity_id) ON DELETE RESTRICT,
   impersonator_session_id BIGINT REFERENCES mod_users.sessions(id) ON DELETE RESTRICT,
+  parent_session_id       BIGINT REFERENCES mod_users.sessions(id) ON DELETE RESTRICT,
   impersonator_profile_id BIGINT REFERENCES public.profiles(entity_id) ON DELETE RESTRICT,
   acr                     SMALLINT NOT NULL CHECK (acr BETWEEN 1 AND 3),
   amr                     TEXT[] NOT NULL,
@@ -820,7 +865,8 @@ CREATE TABLE mod_users.sessions (
   impersonation_reason    TEXT,
   revoke_reason           TEXT CHECK (revoke_reason IN (
                             'logout', 'admin', 'credential_revoked', 'principal_disabled',
-                            'refresh_reuse', 'impersonation_ended', 'parent_revoked', 'profile_ended')),
+                            'refresh_reuse', 'impersonation_ended', 'parent_revoked', 'profile_ended',
+                            'expired')),
   revoked_at              TIMESTAMPTZ,
   created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at              TIMESTAMPTZ NOT NULL,
@@ -830,7 +876,9 @@ CREATE TABLE mod_users.sessions (
        AND (impersonator_session_id IS NULL) = (impersonator_profile_id IS NULL)
        AND (impersonator_session_id IS NULL) = (impersonation_reason IS NULL)),
   CONSTRAINT sessions_revocation_complete
-    CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))
+    CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL)),
+  CONSTRAINT sessions_delegation_not_impersonation
+    CHECK (parent_session_id IS NULL OR impersonator_session_id IS NULL)
 );
 
 CREATE INDEX sessions_principal_id_idx
@@ -840,23 +888,42 @@ CREATE INDEX sessions_principal_id_idx
 CREATE INDEX sessions_impersonator_session_id_idx
   ON mod_users.sessions (impersonator_session_id) WHERE impersonator_session_id IS NOT NULL;
 
--- Invariants 1 to 4.
+-- Revoking a parent session finds its delegated children (the cascade).
+CREATE INDEX sessions_parent_session_id_idx
+  ON mod_users.sessions (parent_session_id) WHERE parent_session_id IS NOT NULL;
+
+-- One live child per (parent, app): repeated opens of an app reuse the child.
+CREATE UNIQUE INDEX sessions_live_child_per_app_uq
+  ON mod_users.sessions (parent_session_id, app_id)
+  WHERE parent_session_id IS NOT NULL AND revoked_at IS NULL;
+
+-- Invariants 1, 2, 3, 4 and 6.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.sessions_check_invariants() RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
+DECLARE
+  v_parent mod_users.sessions%ROWTYPE;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     IF OLD.principal_id IS DISTINCT FROM NEW.principal_id
+       OR OLD.parent_session_id IS DISTINCT FROM NEW.parent_session_id
        OR OLD.impersonator_session_id IS DISTINCT FROM NEW.impersonator_session_id
        OR OLD.impersonated_profile_id IS DISTINCT FROM NEW.impersonated_profile_id
        OR OLD.impersonator_profile_id IS DISTINCT FROM NEW.impersonator_profile_id
        OR OLD.impersonation_reason IS DISTINCT FROM NEW.impersonation_reason
     THEN
-      RAISE EXCEPTION 'sessions: principal_id and the impersonation columns are immutable (session %)', OLD.id
+      RAISE EXCEPTION 'sessions: principal_id, parent_session_id and the impersonation columns are immutable (session %)', OLD.id
         USING ERRCODE = 'MF101';
+    END IF;
+    IF NEW.parent_session_id IS NOT NULL AND NEW.expires_at IS DISTINCT FROM OLD.expires_at THEN
+      IF NEW.expires_at > (SELECT parent.expires_at FROM mod_users.sessions parent
+                            WHERE parent.id = NEW.parent_session_id) THEN
+        RAISE EXCEPTION 'sessions: session % cannot expire after its parent session', OLD.id
+          USING ERRCODE = 'MF101';
+      END IF;
     END IF;
     RETURN NEW;
   END IF;
@@ -875,6 +942,14 @@ BEGIN
       RAISE EXCEPTION 'sessions: session % is an impersonation and cannot start another (no nesting)', NEW.impersonator_session_id
         USING ERRCODE = 'MF101';
     END IF;
+    IF EXISTS (
+      SELECT 1 FROM mod_users.sessions parent
+       WHERE parent.id = NEW.impersonator_session_id
+         AND parent.parent_session_id IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'sessions: session % is a delegated child and cannot start an impersonation', NEW.impersonator_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
     IF NOT EXISTS (
       SELECT 1 FROM public.profiles p
        WHERE p.entity_id = NEW.impersonated_profile_id AND p.holder_id = NEW.principal_id
@@ -888,6 +963,52 @@ BEGIN
        WHERE parent.id = NEW.impersonator_session_id AND p.entity_id = NEW.impersonator_profile_id
     ) THEN
       RAISE EXCEPTION 'sessions: impersonator profile % is not held by the principal of session %', NEW.impersonator_profile_id, NEW.impersonator_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+  END IF;
+
+  IF NEW.parent_session_id IS NOT NULL THEN
+    IF NEW.impersonator_session_id IS NOT NULL THEN
+      RAISE EXCEPTION 'sessions: a delegated child session cannot also be an impersonation'
+        USING ERRCODE = 'MF101';
+    END IF;
+    SELECT parent.* INTO v_parent FROM mod_users.sessions parent
+     WHERE parent.id = NEW.parent_session_id
+       FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'sessions: parent session % does not exist', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF v_parent.revoked_at IS NOT NULL OR v_parent.expires_at <= now() THEN
+      RAISE EXCEPTION 'sessions: parent session % is revoked or expired', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF v_parent.principal_id IS DISTINCT FROM NEW.principal_id THEN
+      RAISE EXCEPTION 'sessions: a delegated child session has the principal of its parent session %', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF v_parent.parent_session_id IS NOT NULL THEN
+      RAISE EXCEPTION 'sessions: session % is itself a delegated child and cannot be a parent (no nesting)', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF v_parent.impersonator_session_id IS NOT NULL THEN
+      RAISE EXCEPTION 'sessions: session % is an impersonation and cannot be a parent (no delegation from an impersonation)', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF NEW.app_id IS NULL THEN
+      RAISE EXCEPTION 'sessions: a delegated child session is bound to an app'
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF NEW.app_id IS NOT DISTINCT FROM v_parent.app_id THEN
+      RAISE EXCEPTION 'sessions: a delegated child session has an app different from its parent session %', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF NEW.acr > v_parent.acr THEN
+      RAISE EXCEPTION 'sessions: a delegated child session cannot have an acr above its parent session %', NEW.parent_session_id
+        USING ERRCODE = 'MF101';
+    END IF;
+    IF NEW.expires_at > v_parent.expires_at THEN
+      RAISE EXCEPTION 'sessions: a delegated child session cannot expire after its parent session %', NEW.parent_session_id
         USING ERRCODE = 'MF101';
     END IF;
   END IF;
@@ -965,6 +1086,137 @@ CREATE INDEX session_refresh_tokens_session_id_idx
 CREATE INDEX session_refresh_tokens_lineage_uuid_idx
   ON mod_users.session_refresh_tokens (lineage_uuid);
 
+-- host_session_cookies: the server-side half of the host cookie
+-- (mf_host_session), one row per host session. The cookie value is an opaque
+-- random reference the browser holds; the host stores only its SHA-256 digest
+-- (cookie_hash, 32 bytes) and never the raw value. A lookup resolves the host
+-- session by digest and succeeds only while that session is unrevoked and
+-- unexpired, so the cookie's lifetime and revocation follow the session. Only a
+-- host session (no parent_session_id, no impersonator_session_id) carries one
+-- (invariant 7); a row is removed with its session.
+CREATE TABLE mod_users.host_session_cookies (
+  session_id  BIGINT PRIMARY KEY REFERENCES mod_users.sessions(id) ON DELETE CASCADE,
+  cookie_hash BYTEA NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT host_session_cookies_hash_uq UNIQUE (cookie_hash),
+  CONSTRAINT host_session_cookies_hash_len CHECK (octet_length(cookie_hash) = 32)
+);
+
+-- Invariant 7.
+-- +goose StatementBegin
+CREATE FUNCTION mod_users.host_session_cookies_check_session() RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.session_id IS DISTINCT FROM NEW.session_id THEN
+    RAISE EXCEPTION 'host_session_cookies: session_id is immutable'
+      USING ERRCODE = 'MF101';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM mod_users.sessions s
+     WHERE s.id = NEW.session_id
+       AND s.parent_session_id IS NULL
+       AND s.impersonator_session_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'host_session_cookies: session % is not a host session', NEW.session_id
+      USING ERRCODE = 'MF101';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+-- +goose StatementEnd
+
+CREATE TRIGGER host_session_cookies_validate
+  BEFORE INSERT OR UPDATE ON mod_users.host_session_cookies
+  FOR EACH ROW EXECUTE FUNCTION mod_users.host_session_cookies_check_session();
+
+-- app_client_origins: the registered browser origins of a client app, written
+-- by the host only (an app's role cannot write mod_users). Each origin is a
+-- bare lowercase scheme://host[:port]: no path, query, fragment, trailing slash
+-- or wildcard. http is permitted only for localhost, 127.0.0.1 and their
+-- subdomains under .localhost (local development); https is required for every
+-- other host. The registered origins build the authorize redirect target and
+-- drive the host's CORS allow-list; an app with none registered cannot be
+-- authorized into. It is empty in singleton mode.
+CREATE TABLE mod_users.app_client_origins (
+  id         BIGSERIAL PRIMARY KEY,
+  app_id     BIGINT NOT NULL REFERENCES public.apps(id) ON DELETE CASCADE,
+  origin     TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT app_client_origins_app_origin_uq UNIQUE (app_id, origin),
+  CONSTRAINT app_client_origins_origin_format CHECK (
+    origin ~ '^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$'
+    OR origin ~ '^http://(([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*localhost|127\.0\.0\.1)(:[0-9]{1,5})?$'
+  )
+);
+
+-- CORS lookups by request origin.
+CREATE INDEX app_client_origins_origin_idx
+  ON mod_users.app_client_origins (origin);
+
+-- app_client_origin_for_slug: the registration of an origin for the app with
+-- the given slug (zero or one row). A function because mod_users queries are
+-- compiled without public.apps; the join runs as the caller.
+-- +goose StatementBegin
+CREATE FUNCTION mod_users.app_client_origin_for_slug(
+  p_app_slug TEXT,
+  p_origin   TEXT
+) RETURNS SETOF mod_users.app_client_origins
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT o.*
+    FROM mod_users.app_client_origins o
+    JOIN public.apps a ON a.id = o.app_id
+   WHERE a.slug = p_app_slug AND o.origin = p_origin;
+$$;
+-- +goose StatementEnd
+
+-- app_client_origin_is_live: whether an unarchived app registered the origin
+-- (an app's archived_at lives on its entities row). A function for the same
+-- reason as app_client_origin_for_slug.
+-- +goose StatementBegin
+CREATE FUNCTION mod_users.app_client_origin_is_live(
+  p_origin TEXT
+) RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM mod_users.app_client_origins o
+      JOIN public.entities e ON e.id = o.app_id
+     WHERE o.origin = p_origin AND e.archived_at IS NULL
+  );
+$$;
+-- +goose StatementEnd
+
+-- any_app_client_origin_is_live: whether any unarchived app registered an
+-- origin, which is what makes a host an authorization host that serves
+-- authorize for client apps.
+-- +goose StatementBegin
+CREATE FUNCTION mod_users.any_app_client_origin_is_live()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM mod_users.app_client_origins o
+      JOIN public.entities e ON e.id = o.app_id
+     WHERE e.archived_at IS NULL
+  );
+$$;
+-- +goose StatementEnd
+
 -- ===========================================================================
 -- Challenges
 -- ===========================================================================
@@ -979,7 +1231,12 @@ CREATE INDEX session_refresh_tokens_lineage_uuid_idx
 --                       carries instead of a token (exchanged at
 --                       POST /v1/auth/handoff). Its binding_hash is the PKCE-style
 --                       challenge (base64url SHA-256 of a browser-held verifier)
---                       the exchange must answer with the verifier.
+--                       the exchange must answer with the verifier. For a delegated
+--                       login the code is an authorization code: session_id is
+--                       the child session, whose app_id is the client app the
+--                       code is bound to, so the table carries no separate
+--                       client column; the 60 s expiry and single-use
+--                       consumption are expires_at and consumed_at.
 CREATE TABLE mod_users.auth_challenges (
   id              BIGSERIAL PRIMARY KEY,
   uuid            UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
@@ -1158,6 +1415,13 @@ $$;
 -- child's copy, so a policy's min_acr reflects the administrator's session as
 -- it is now. The credential exclusion (p_exclude_credential_id, NULL for none)
 -- applies to whichever session supplies the factors.
+--
+-- A delegated child session supplies its own factors: its session_factors
+-- rows are copies of its parent's taken at delegation, so there is no parent
+-- indirection here. This function, like profile_availability, decides no
+-- session's liveness (it reads neither revoked_at nor expires_at of the
+-- session); session_liveness does, and ends a child whose parent is revoked
+-- or expired (parent_session_ended) before any availability rule is read.
 --
 -- skip_credential_rule is true only for an impersonation started through a
 -- platform operator profile (decision J): the impersonation session's
@@ -1719,8 +1983,16 @@ $$;
 -- p_credential_id with its kind's base_acr, and the result is
 -- party_policy_gate_for(...) = 'available': a profile_policy_confirmations row
 -- for (p_profile_id, p_party_id) exempts the credential rule only, never
--- min_acr. An unknown session, a revoked or unknown credential, or neither id
--- fails closed (false): this function never exempts any context itself. The
+-- min_acr. The session or credential must be live and held: an unknown,
+-- revoked or expired session, a delegated child or impersonation whose parent
+-- session is revoked or expired, a session whose principal does not hold
+-- p_profile_id, an impersonation session asked about any profile but its
+-- impersonated_profile_id, an unknown, revoked or expired credential, a
+-- credential whose principal does not hold p_profile_id, or neither id fails
+-- closed (false): this function never exempts any context itself. Profile
+-- availability (the acting profile's status, its own party's policy) is left
+-- out on purpose: session_liveness and credential_liveness apply it per
+-- request, and this function answers only the owning party's policy. The
 -- engine (gated() and access_row_permitted) skips the gate only for a marked
 -- system actor that carries no session and no credential; every other context,
 -- including a marked one that carries either, reaches this function.
@@ -1769,6 +2041,30 @@ BEGIN
   END IF;
 
   IF p_session_id IS NOT NULL THEN
+    -- WHY: the gate is reachable with any session id, a session's factors
+    -- speak only for the profiles its principal holds, and an ended session
+    -- speaks for none. IMPLIES: the session must be one session_liveness
+    -- accepts on its session clauses before any factor is read: known,
+    -- unrevoked and unexpired, its principal holding p_profile_id, and, for an
+    -- impersonation (impersonator_session_id) or a delegated child
+    -- (parent_session_id), a parent that is itself unrevoked and unexpired.
+    -- An impersonation session answers only for its impersonated_profile_id
+    -- (its principal holds that profile, invariant 3, but may hold others it
+    -- does not act as). A parent row that is missing leaves parent.expires_at
+    -- NULL, which fails the clause.
+    IF NOT EXISTS (
+      SELECT 1 FROM mod_users.sessions s
+        JOIN public.profiles p ON p.holder_id = s.principal_id
+        LEFT JOIN mod_users.sessions parent
+          ON parent.id = COALESCE(s.impersonator_session_id, s.parent_session_id)
+       WHERE s.id = p_session_id AND p.entity_id = p_profile_id
+         AND s.revoked_at IS NULL AND s.expires_at > now()
+         AND (s.impersonator_session_id IS NULL OR s.impersonated_profile_id = p_profile_id)
+         AND (COALESCE(s.impersonator_session_id, s.parent_session_id) IS NULL
+              OR (parent.revoked_at IS NULL AND parent.expires_at > now()))
+    ) THEN
+      RETURN false;
+    END IF;
     SELECT pf.acr, pf.skip_credential_rule, pf.credential_ids
       INTO v_acr, v_skip_rule, v_credential_ids
       FROM mod_users.session_policy_factors(p_session_id, NULL) pf;
@@ -1795,12 +2091,21 @@ BEGIN
       RETURN false;
     END IF;
   ELSIF p_credential_id IS NOT NULL THEN
+    -- WHY: the gate is reachable with any credential id, and a credential
+    -- speaks only for the profiles its principal holds, and only while
+    -- credential_liveness would accept it. IMPLIES: a revoked, expired or
+    -- unknown credential, or one whose principal does not hold p_profile_id,
+    -- reaches NOT FOUND and fails closed.
     SELECT ARRAY[c.id], k.base_acr
       INTO v_credential_ids, v_acr
       FROM mod_users.credentials c
       JOIN mod_users.credential_kinds k ON k.kind = c.kind
      WHERE c.id = p_credential_id
-       AND c.revoked_at IS NULL;
+       AND c.revoked_at IS NULL
+       AND (c.expires_at IS NULL OR c.expires_at > now())
+       AND EXISTS (
+         SELECT 1 FROM public.profiles p
+          WHERE p.entity_id = p_profile_id AND p.holder_id = c.principal_id);
     IF NOT FOUND THEN
       RETURN false;
     END IF;
@@ -1829,6 +2134,33 @@ $$;
 --
 -- One level only: never the owner's owner. Session and credential ids of 0
 -- mean "none" and are read as NULL. The result is never NULL.
+--
+-- SECURITY DEFINER, owned by the role that owns mod_users: a managed app's
+-- database role calls it (directly from the Authorizer prelude, and through
+-- access_row_permitted from every generated accessible_<slug>_ids_for_actor)
+-- for a request carrying a session token, and that role cannot read
+-- mod_users.sessions or mod_users.session_factors, which
+-- session_policy_factors reads. It is the one DEFINER core of the gate: its
+-- INVOKER helpers (session_meets_party_policy, session_policy_factors,
+-- party_policy_gate_for) run as the owner inside it, and access_row_permitted
+-- stays INVOKER because its own body reads no table. Every argument is used
+-- only as a value in fixed, schema-qualified SQL (no dynamic SQL). What it can
+-- reveal to its caller is one boolean: whether the factors of session
+-- p_session_id (or the credential p_credential_id) and that session's stored
+-- acr meet the authentication policy of the gate parties for p_profile_id.
+-- It answers only for a live session (unrevoked, unexpired, and with a live
+-- parent when it is a delegated child or an impersonation), or an unrevoked,
+-- unexpired credential, whose principal holds p_profile_id, and for an
+-- impersonation session only when p_profile_id is its impersonated profile.
+-- Where a restrictive policy applies, any other session or credential id
+-- answers false, so a probe that guesses ids learns at most whether a live
+-- session or credential of that profile's holder exists and meets the
+-- policy. It reveals no session row and no factor list.
+--
+-- EXECUTE is revoked from PUBLIC right after the CREATE. A composing host
+-- grants EXECUTE on it, and on every INVOKER wrapper that calls it
+-- (access_row_permitted), to each application role that runs the
+-- authorization engine.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.owning_party_gate(
   p_profile_id    BIGINT,
@@ -1839,7 +2171,7 @@ CREATE FUNCTION mod_users.owning_party_gate(
 ) RETURNS BOOLEAN
 LANGUAGE plpgsql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
@@ -1880,6 +2212,7 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
+REVOKE EXECUTE ON FUNCTION mod_users.owning_party_gate(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT) FROM PUBLIC;
 
 -- access_row_permitted(p_actor_entity_id, p_entity_id, p_owner_id,
 -- p_session_id, p_credential_id, p_system_actor): mod-users' list-side row
@@ -1903,6 +2236,10 @@ $$;
 -- Not hardened beyond the single-row side (findings erS4, 6nAj): the marker
 -- is honored as bound, exactly as the prelude honors opctx.IsSystemActor, so
 -- list and single-row checks keep parity.
+--
+-- SECURITY INVOKER: its own body reads no table, and the session tables a
+-- managed app's role cannot read are reached only through owning_party_gate,
+-- which is SECURITY DEFINER.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.access_row_permitted(
   p_actor_entity_id BIGINT,
@@ -1958,11 +2295,30 @@ $$;
 -- one round trip. Always returns exactly one row (OUT parameters rather than
 -- RETURNS TABLE, so sqlc can type the result). status is 'ok' or the first
 -- failure among session_revoked (also for an unknown session),
--- session_expired, parent_session_ended (an impersonation whose parent is
--- revoked or expired), principal_mismatch (the token's sub is not the session
--- principal), not_held (also for an unknown profile), or another
--- profile_availability lock reason. Under impersonation,
--- impersonator_principal_id is the parent session's own principal.
+-- session_expired, parent_session_ended (an impersonation whose
+-- impersonator_session_id is revoked or expired, or a delegated child whose
+-- parent_session_id is revoked or expired), principal_mismatch (the token's
+-- sub is not the session principal), not_held (also for an unknown profile),
+-- or another profile_availability lock reason. Under impersonation,
+-- impersonator_principal_id is the parent session's own principal; for a
+-- delegated child it is NULL (the child acts as its own principal). A child
+-- expires no later than its parent at insert (invariant 6), so the parent
+-- clause decides once the parent is revoked, or when the parent's expires_at
+-- is later moved before the child's.
+--
+-- SECURITY DEFINER, owned by the role that owns mod_users: a managed app's
+-- database role verifies its access tokens through this function and cannot
+-- read mod_users.sessions or mod_users.session_factors; profile_availability
+-- and its INVOKER helpers run as the owner inside it. Every argument is used
+-- only as a value in fixed, schema-qualified SQL (no dynamic SQL). What it can
+-- reveal: for a caller that presents a session's 128-bit uuid (the token's
+-- sid), that session's status and the row fields returned here; for any
+-- other uuid, only that no such session exists. It is a boolean oracle that
+-- needs a 128-bit session uuid, which an app holds only through a token
+-- issued for it, so it reveals nothing that presenting the token does not.
+--
+-- EXECUTE is revoked from PUBLIC right after the CREATE. A composing host
+-- grants EXECUTE on it to each application role that verifies access tokens.
 -- +goose StatementBegin
 CREATE FUNCTION mod_users.session_liveness(
   p_session_uuid                UUID,
@@ -1981,7 +2337,7 @@ CREATE FUNCTION mod_users.session_liveness(
 )
 LANGUAGE plpgsql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
@@ -2012,6 +2368,13 @@ BEGIN
       INTO impersonator_principal_id, v_parent_live
       FROM mod_users.sessions parent
      WHERE parent.id = v_session.impersonator_session_id;
+  ELSIF v_session.parent_session_id IS NOT NULL THEN
+    -- A delegated child (never also an impersonation:
+    -- sessions_delegation_not_impersonation) lives only while its parent does.
+    SELECT parent.revoked_at IS NULL AND parent.expires_at > now()
+      INTO v_parent_live
+      FROM mod_users.sessions parent
+     WHERE parent.id = v_session.parent_session_id;
   END IF;
 
   SELECT e.uuid INTO v_principal_uuid FROM public.entities e WHERE e.id = v_session.principal_id;
@@ -2020,7 +2383,8 @@ BEGIN
     status := 'session_revoked';
   ELSIF v_session.expires_at <= now() THEN
     status := 'session_expired';
-  ELSIF v_session.impersonator_session_id IS NOT NULL AND v_parent_live IS NOT TRUE THEN
+  ELSIF (v_session.impersonator_session_id IS NOT NULL OR v_session.parent_session_id IS NOT NULL)
+        AND v_parent_live IS NOT TRUE THEN
     status := 'parent_session_ended';
   ELSIF v_principal_uuid IS DISTINCT FROM p_principal_uuid THEN
     status := 'principal_mismatch';
@@ -2037,6 +2401,7 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
+REVOKE EXECUTE ON FUNCTION mod_users.session_liveness(UUID, UUID, UUID) FROM PUBLIC;
 
 -- credential_liveness: the per-request check for a client-credentials access
 -- token (cid). Always returns exactly one row; acr is the kind's base_acr.
@@ -2150,6 +2515,12 @@ DROP TABLE IF EXISTS mod_users.auth_signing_keys;
 DROP FUNCTION IF EXISTS mod_users.create_challenge_with_cooldown(TEXT, BIGINT, BIGINT, BIGINT, TEXT, TIMESTAMPTZ, INT);
 DROP TABLE IF EXISTS mod_users.auth_challenges;
 
+DROP FUNCTION IF EXISTS mod_users.any_app_client_origin_is_live();
+DROP FUNCTION IF EXISTS mod_users.app_client_origin_is_live(TEXT);
+DROP FUNCTION IF EXISTS mod_users.app_client_origin_for_slug(TEXT, TEXT);
+DROP TABLE IF EXISTS mod_users.app_client_origins;
+DROP TABLE IF EXISTS mod_users.host_session_cookies;
+DROP FUNCTION IF EXISTS mod_users.host_session_cookies_check_session();
 DROP TABLE IF EXISTS mod_users.session_refresh_tokens;
 DROP TABLE IF EXISTS mod_users.session_factors;
 DROP FUNCTION IF EXISTS mod_users.session_factors_check_principal();

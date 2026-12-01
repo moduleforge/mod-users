@@ -368,6 +368,7 @@ var contextBuilders = map[string]string{
 	"internal/service/bootstrap_service.go:BootstrapService.bootstrapInTx":               classSessionBearing,
 	"internal/service/helpers.go:withActingProfile":                                      classSessionless,
 	"internal/service/impersonation.go:ImpersonationService.administratorMayImpersonate": classSessionBearing,
+	"internal/service/session_flows.go:SessionService.credentialGate":                    classSessionBearing,
 	"internal/service/session_service.go:SessionService.gateFor":                         classSessionBearing,
 	"internal/service/session_service.go:SessionService.observeLogin":                    classSessionBearing,
 	"internal/service/session_service.go:withFallbackActor":                              classSessionBearing,

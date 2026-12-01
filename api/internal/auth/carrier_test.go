@@ -308,28 +308,73 @@ func TestIssueAudienceToken(t *testing.T) {
 	}
 }
 
+// TestAudiencePolicy is the audience policy matrix: the host's own audience,
+// a registered client app's audience on the session routes and on another
+// route, an unknown audience, an empty versus a pinned accepted list, and a
+// client app (remote host mode).
 func TestAudiencePolicy(t *testing.T) {
 	open := newAudiencePolicy(config.AuthConfig{DefaultAudience: "mod-users"})
-	fixed := newAudiencePolicy(config.AuthConfig{DefaultAudience: "mod-users", AcceptedAudiences: []string{"a", "b"}})
+	pinned := newAudiencePolicy(config.AuthConfig{DefaultAudience: "mod-users", AcceptedAudiences: []string{"mod-users"}})
+	pinnedWithClient := newAudiencePolicy(config.AuthConfig{DefaultAudience: "mod-users", AcceptedAudiences: []string{"mod-users", "app-c"}})
+	remote := audiencePolicy{defaultAudience: "app-a", accepted: map[string]struct{}{"app-a": {}}, remote: true}
+	remoteUnpinned := audiencePolicy{defaultAudience: "app-a", remote: true}
+
+	none := audienceFacts{}
+	app := audienceFacts{Registered: true}
+	client := audienceFacts{Registered: true, Client: true, LiveClient: true}
+	archivedClient := audienceFacts{Client: true}
 
 	tests := []struct {
-		name      string
-		p         audiencePolicy
-		aud       []string
-		wantOK    bool
-		wantSlugs []string
+		name         string
+		p            audiencePolicy
+		aud          []string
+		sessionRoute bool
+		facts        audienceFacts
+		wantReject   bool // refused offline, no database lookup
+		wantAccepted bool
+		wantClient   bool
 	}{
-		{"default audience", open, []string{"mod-users"}, true, nil},
-		{"app slug needs lookup", open, []string{"billing"}, false, []string{"billing"}},
-		{"accepted list hit", fixed, []string{"b"}, true, nil},
-		{"accepted list miss, no lookup", fixed, []string{"mod-users"}, false, nil},
-		{"empty value", open, []string{""}, false, nil},
+		{"host audience, empty list", open, []string{"mod-users"}, false, none, false, true, false},
+		{"host audience, empty list, session route", open, []string{"mod-users"}, true, none, false, true, false},
+		{"registered app, empty list", open, []string{"billing"}, false, app, false, true, false},
+		{"client audience on a session route, empty list", open, []string{"app-c"}, true, client, false, true, true},
+		{"client audience on another route, empty list", open, []string{"app-c"}, false, client, false, false, true},
+		{"unknown audience, empty list", open, []string{"nope"}, false, none, false, false, false},
+		{"unknown audience on a session route, empty list", open, []string{"nope"}, true, none, false, false, false},
+		{"archived client on a session route", open, []string{"app-c"}, true, archivedClient, false, false, true},
+		{"host and client audiences on another route", open, []string{"mod-users", "app-c"}, false, client, false, false, true},
+		{"empty value", open, []string{""}, false, none, true, false, false},
+		{"host audience, pinned list", pinned, []string{"mod-users"}, false, none, false, true, false},
+		{"client audience on another route, pinned list", pinned, []string{"app-c"}, false, client, true, false, false},
+		{"client audience on a session route, pinned list", pinned, []string{"app-c"}, true, client, false, true, true},
+		{"unknown audience on a session route, pinned list", pinned, []string{"nope"}, true, none, false, false, false},
+		{"registered non-client app, pinned list", pinned, []string{"billing"}, false, app, true, false, false},
+		{"pinned client audience on another route", pinnedWithClient, []string{"app-c"}, false, client, false, false, true},
+		{"pinned client audience on a session route", pinnedWithClient, []string{"app-c"}, true, client, false, true, true},
+		{"remote: own audience", remote, []string{"app-a"}, false, none, false, true, false},
+		{"remote: own audience, session route", remote, []string{"app-a"}, true, none, false, true, false},
+		{"remote: another audience", remote, []string{"mod-users"}, false, none, true, false, false},
+		{"remote: another audience on a session route", remote, []string{"app-b"}, true, client, true, false, false},
+		{"remote: no pinned list refuses everything", remoteUnpinned, []string{"app-a"}, false, none, true, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ok, slugs := tt.p.check(tt.aud)
-			if ok != tt.wantOK || strings.Join(slugs, ",") != strings.Join(tt.wantSlugs, ",") {
-				t.Errorf("check(%v) = %v, %v; want %v, %v", tt.aud, ok, slugs, tt.wantOK, tt.wantSlugs)
+			reject, slugs := tt.p.lookup(tt.aud, tt.sessionRoute)
+			if reject != tt.wantReject {
+				t.Fatalf("lookup(%v) reject = %v, want %v", tt.aud, reject, tt.wantReject)
+			}
+			if reject {
+				return
+			}
+			if tt.p.remote && slugs != nil {
+				t.Errorf("remote lookup asked for facts %v, want none", slugs)
+			}
+			if !tt.p.remote && strings.Join(slugs, ",") != strings.Join(tt.aud, ",") {
+				t.Errorf("lookup slugs = %v, want %v", slugs, tt.aud)
+			}
+			d := tt.p.decide(tt.aud, tt.facts, tt.sessionRoute)
+			if d.Accepted != tt.wantAccepted || d.Client != tt.wantClient {
+				t.Errorf("decide = %+v, want accepted %v client %v", d, tt.wantAccepted, tt.wantClient)
 			}
 		})
 	}

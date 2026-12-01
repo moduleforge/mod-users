@@ -1,7 +1,12 @@
 // Package session provides the HTTP handlers of the /v1/session route group:
 // the caller's own session, profile switch, fork (a refresh lineage for a new
-// tab), step-up and logout. Every route requires an authenticated session
-// (mount the group behind auth.NewRequireAuth).
+// tab), step-up, logout, and authorize (delegating the caller's host session
+// to a registered client app). RegisterSessionRoutes authenticates every
+// route itself: a bearer token through the authenticator's session-route
+// variant (which also accepts a registered client app's audience), and on
+// authorize and logout alone, the host cookie when no bearer is presented.
+// Every handler acts on the caller's own session only; no route takes another
+// session's id.
 package session
 
 import (
@@ -13,6 +18,7 @@ import (
 
 	"github.com/moduleforge/core-api/apiresp"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -21,26 +27,61 @@ import (
 // NewSessionHandler.
 type SessionHandler struct {
 	sessions *svc.SessionService
+	// remote is the authorization host this deployment delegates sign-in to,
+	// nil when the deployment is its own host. Session operations belong to
+	// the host, so a client app mounts none (see RegisterSessionRoutes).
+	remote *config.RemoteHost
+	// authn authenticates bearer tokens on every route. When nil, the caller
+	// installs the Identity on the request context itself, and a request
+	// without one is refused (500).
+	authn *localauth.Authenticator
 }
 
 // NewSessionHandler constructs the /v1/session handler over the session
-// service.
-func NewSessionHandler(sessions *svc.SessionService) *SessionHandler {
-	return &SessionHandler{sessions: sessions}
+// service. remote is the deployment's authorization host
+// (config.AuthConfig.RemoteHost), nil when the deployment is its own host.
+// authn authenticates the bearer tokens of the routes (see
+// RegisterSessionRoutes).
+func NewSessionHandler(sessions *svc.SessionService, remote *config.RemoteHost, authn *localauth.Authenticator) *SessionHandler {
+	return &SessionHandler{sessions: sessions, remote: remote, authn: authn}
 }
 
-// RegisterSessionRoutes mounts the /v1/session routes onto r. The caller
-// applies the authentication middleware (auth.NewRequireAuth) first. The
-// OIDC step-up start (POST /step-up/oidc/{provider}/start) is provided by the
-// OIDC handler and mounted by the composition root.
-func RegisterSessionRoutes(r chi.Router, h *SessionHandler) {
-	r.Get("/", h.Current)
-	r.Post("/switch", h.Switch)
-	r.Post("/fork", h.Fork)
-	r.Post("/step-up/password", h.StepUpPassword)
-	r.Post("/step-up/email-code/request", h.StepUpEmailCodeRequest)
-	r.Post("/step-up/email-code/verify", h.StepUpEmailCodeVerify)
-	r.Post("/logout", h.Logout)
+// StepUpStarter is the OIDC handler's start of the step-up flow, mounted on
+// POST /step-up/oidc/{provider}/start.
+type StepUpStarter interface {
+	StepUpStart(w http.ResponseWriter, r *http.Request)
+}
+
+// RegisterSessionRoutes mounts the /v1/session routes onto r and
+// authenticates them itself, so the caller applies no authentication
+// middleware. Every route but authorize and logout requires a bearer token
+// (auth.NewRequireSessionAuth over the handler's authenticator). Authorize
+// and logout run the host cookie's request checks and then accept a bearer
+// token or, when none is presented, the host cookie (hostSessionGate). stepUp
+// serves the OIDC step-up start and may be nil (an untyped nil) when OIDC is
+// not wired, in which case that route is not mounted.
+//
+// A client app (a handler constructed with a remote authorization host)
+// mounts no route: every session operation is performed against the host, so
+// each path answers 404 there.
+func RegisterSessionRoutes(r chi.Router, h *SessionHandler, stepUp StepUpStarter) {
+	if h.remote != nil {
+		return
+	}
+	r.Group(func(r chi.Router) {
+		r.Use(h.requireBearer)
+		r.Get("/", h.Current)
+		r.Post("/switch", h.Switch)
+		r.Post("/fork", h.Fork)
+		r.Post("/step-up/password", h.StepUpPassword)
+		r.Post("/step-up/email-code/request", h.StepUpEmailCodeRequest)
+		r.Post("/step-up/email-code/verify", h.StepUpEmailCodeVerify)
+		if stepUp != nil {
+			r.Post("/step-up/oidc/{provider}/start", stepUp.StepUpStart)
+		}
+	})
+	r.With(h.hostSessionGate(gateAuthorize)).Post("/authorize", h.Authorize)
+	r.With(h.hostSessionGate(gateLogout)).Post("/logout", h.Logout)
 }
 
 // writeError renders err: a service.AuthError with its own code and status,
@@ -235,16 +276,47 @@ func (h *SessionHandler) StepUpEmailCodeVerify(w http.ResponseWriter, r *http.Re
 	apiresp.WriteJSON(w, http.StatusOK, resp)
 }
 
-// Logout handles POST /v1/session/logout: revokes the caller's session
-// (revoke_reason logout) and its refresh lineages. 204. The body is ignored.
+// Logout handles POST /v1/session/logout: revokes one session (revoke_reason
+// logout), its refresh lineages and the sessions delegated from it. 204. The
+// body is ignored.
+//
+// A bearer logout ends the bearer's session, and clears the host cookie (on
+// both of its paths) only when the cookie the request carries resolves that
+// same session; any other cookie, and the session it resolves, are left
+// alone. A logout carrying only the host cookie (hostSessionGate resolved it)
+// ends the session the cookie resolves and clears the cookie.
 func (h *SessionHandler) Logout(w http.ResponseWriter, r *http.Request) {
+	if hs, ok := cookieSessionFromContext(r.Context()); ok {
+		if err := h.sessions.LogoutHostCookieSession(r.Context(), hs); err != nil {
+			writeError(w, r, err)
+			return
+		}
+		localauth.ClearHostCookie(w, r, h.sessions.HostCookieSettings().BasePath)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	id, ok := identity(w, r)
 	if !ok {
 		return
 	}
+	clearCookie := false
+	if values := localauth.HostCookieValues(r); len(values) == 1 {
+		// Resolved before the logout ends the session it may name.
+		hs, err := h.sessions.ResolveHostCookie(r.Context(), values[0])
+		switch {
+		case err == nil:
+			clearCookie = hs.SessionID == id.SessionID
+		case !errors.Is(err, svc.ErrHostCookieUnresolved):
+			writeError(w, r, err)
+			return
+		}
+	}
 	if err := h.sessions.Logout(r.Context(), id.SessionID); err != nil {
 		writeError(w, r, err)
 		return
+	}
+	if clearCookie {
+		localauth.ClearHostCookie(w, r, h.sessions.HostCookieSettings().BasePath)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

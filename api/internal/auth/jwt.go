@@ -175,23 +175,27 @@ func NewVerifierWithOptions(ctx context.Context, opts ...VerifierOption) (*Verif
 
 // NewLocalVerifier builds the local-only Verifier matching the local-auth
 // configuration. It accepts only EdDSA tokens: the public half of the signing
-// key under JWT_SIGNING_KID, plus any JWT_VERIFY_PUBLIC_KEYS (rotation).
+// key under JWT_SIGNING_KID, plus any JWT_VERIFY_PUBLIC_KEYS (rotation). A
+// verify-only deployment (lc.VerifyOnly with no signing key) accepts
+// JWT_VERIFY_PUBLIC_KEYS alone and needs at least one.
 func NewLocalVerifier(ctx context.Context, lc config.LocalAuthConfig) (*Verifier, error) {
-	if len(lc.JWTSigningKey) != ed25519.PrivateKeySize {
-		return nil, errors.New("auth: invalid Ed25519 signing key")
-	}
-	pub, ok := lc.JWTSigningKey.Public().(ed25519.PublicKey)
-	if !ok {
-		return nil, errors.New("auth: invalid Ed25519 signing key")
-	}
 	keys := make(map[string]ed25519.PublicKey, len(lc.JWTVerifyPublicKeys)+1)
 	for kid, k := range lc.JWTVerifyPublicKeys {
 		keys[kid] = k
 	}
-	if existing, dup := keys[lc.JWTSigningKID]; dup && !existing.Equal(pub) {
-		return nil, errors.New("auth: JWT_VERIFY_PUBLIC_KEYS kid conflicts with JWT_SIGNING_KID")
+	if !(lc.VerifyOnly && len(lc.JWTSigningKey) == 0) {
+		if len(lc.JWTSigningKey) != ed25519.PrivateKeySize {
+			return nil, errors.New("auth: invalid Ed25519 signing key")
+		}
+		pub, ok := lc.JWTSigningKey.Public().(ed25519.PublicKey)
+		if !ok {
+			return nil, errors.New("auth: invalid Ed25519 signing key")
+		}
+		if existing, dup := keys[lc.JWTSigningKID]; dup && !existing.Equal(pub) {
+			return nil, errors.New("auth: JWT_VERIFY_PUBLIC_KEYS kid conflicts with JWT_SIGNING_KID")
+		}
+		keys[lc.JWTSigningKID] = pub
 	}
-	keys[lc.JWTSigningKID] = pub
 	return NewVerifierWithOptions(ctx, WithLocalIssuer(lc.LocalIssuer), WithEd25519PublicKeys(keys))
 }
 

@@ -17,11 +17,19 @@ import (
 // so the operator can always reach the onboarding endpoints. Health
 // endpoints (/healthz, /readyz) sit outside /v1 and are unaffected.
 //
+// remote is the deployment's authorization host (AuthConfig.RemoteHost): a
+// client app that delegates sign-in has no local OIDC onboarding, so with a
+// non-nil remote the middleware passes every request through without
+// consulting statusFn. A nil remote (local host mode) applies the gate.
+//
 // The 503 response is deliberately machine-parseable (action.path in
 // particular) so the GUI can redirect without string-parsing HTTP status
 // text.
-func RequireOIDCConfirmed(statusFn func() config.BootState) func(http.Handler) http.Handler {
+func RequireOIDCConfirmed(statusFn func() config.BootState, remote *config.RemoteHost) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
+		if remote != nil {
+			return next
+		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			state := statusFn()
 			if state.Confirmed() {

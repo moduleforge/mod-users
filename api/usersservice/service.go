@@ -149,6 +149,66 @@ func NewSessionService(
 	return inner.NewSessionService(pool, q, coreQ, az, obs, signer, challenges, cfg)
 }
 
+// DelegateInput is the input of SessionService.DelegateInTx and
+// SessionService.Authorize: the host session delegating, the client app's slug,
+// the client tab's S256 code challenge, the optional registered redirect origin
+// and the acting profile of the caller's token.
+type DelegateInput = inner.DelegateInput
+
+// Delegation is the outcome of SessionService.DelegateInTx: the one-time
+// login_handoff code, the registered origin it goes to, the delegated child
+// session and whether this call created it.
+type Delegation = inner.Delegation
+
+// Errors of the delegation, the same values as the inner package's. Both are
+// 403 `forbidden` with a users.* detail code.
+var (
+	// ErrClientNotRegistered: users.client_not_registered, an unknown,
+	// archived or origin-less client app, or an unregistered redirect origin.
+	ErrClientNotRegistered = inner.ErrClientNotRegistered
+	// ErrDelegationNotAllowed: users.delegation_not_allowed, a source session
+	// that is delegated, an impersonation, or not of the host's own audience.
+	ErrDelegationNotAllowed = inner.ErrDelegationNotAllowed
+)
+
+// delegateInTxShape is a compile-time assertion of the binding signature of
+// SessionService.DelegateInTx.
+var _ func(*SessionService, context.Context, pgx.Tx, DelegateInput) (Delegation, error) = (*SessionService).DelegateInTx
+
+// AppClientOriginService maintains the client-origin registry: the browser
+// origins of each client app, which are the only redirect targets of
+// POST /v1/session/authorize and the host's CORS allow-list for client apps.
+// It has no HTTP route: the host's deployer (MFManager) registers and removes
+// a client app's origins in-process, in its own transaction, at deploy time.
+// Its methods authorize nothing and observe nothing.
+type AppClientOriginService = inner.AppClientOriginService
+
+// ClientOrigin is a registered browser origin of a client app.
+type ClientOrigin = inner.ClientOrigin
+
+// Errors of the client-origin registry, the same values as the inner
+// package's (400 invalid_input).
+var (
+	// ErrClientOriginInvalid: users.client_origin_invalid (field origin).
+	ErrClientOriginInvalid = inner.ErrClientOriginInvalid
+	// ErrClientAppUnknown: users.app_unknown (field app).
+	ErrClientAppUnknown = inner.ErrClientAppUnknown
+)
+
+// Compile-time assertions of the registry's binding signatures (MFManager
+// calls them).
+var (
+	_ func(*AppClientOriginService, context.Context, pgx.Tx, string, string) (ClientOrigin, error) = (*AppClientOriginService).RegisterOriginInTx
+	_ func(*AppClientOriginService, context.Context, pgx.Tx, string, string) (bool, error)         = (*AppClientOriginService).RemoveOriginInTx
+	_ func(*AppClientOriginService, context.Context, pgx.Tx, string) ([]ClientOrigin, error)       = (*AppClientOriginService).ListOriginsInTx
+)
+
+// NewAppClientOriginService constructs an AppClientOriginService; every
+// method runs on the caller's transaction.
+func NewAppClientOriginService() *AppClientOriginService {
+	return inner.NewAppClientOriginService()
+}
+
 // ImpersonationService starts, renews and ends impersonation sessions: a child
 // session of the administrator's own, with a recorded reason, a lifetime capped
 // by AUTH_IMPERSONATION_TTL and AUTH_IMPERSONATION_MAX, a fresh authentication

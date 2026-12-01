@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +40,7 @@ func liveSession() livenessResult {
 	return livenessResult{
 		Status: "ok", SessionID: 11, PrincipalID: 21, ProfileID: 31, PartyID: 41,
 		AppID: 51, ACR: 2, AMR: []string{"pwd", "otp"}, AuthTime: time.Unix(1_700_000_000, 0),
-		IsUser: true, EmailVerified: true, AudienceRegistered: true,
+		IsUser: true, EmailVerified: true, Audience: audienceFacts{Registered: true},
 	}
 }
 
@@ -81,8 +82,8 @@ func TestAuthenticate_LiveSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	if live.calls != 1 || live.slugs != nil {
-		t.Errorf("liveness calls = %d, slugs = %v; want 1 call and no slug lookup", live.calls, live.slugs)
+	if live.calls != 1 || len(live.slugs) != 1 || live.slugs[0] != "mod-users" {
+		t.Errorf("liveness calls = %d, slugs = %v; want 1 call checking the token's audience", live.calls, live.slugs)
 	}
 	if live.c.SessionUUID != p.SessionUUID || live.c.PrincipalUUID != p.PrincipalUUID || live.c.ProfileUUID != p.ProfileUUID {
 		t.Error("liveness did not receive the token's sid/sub/prof")
@@ -114,7 +115,7 @@ func TestAuthenticate_ClientCredentials(t *testing.T) {
 		t.Fatalf("IssueClientCredentialsToken: %v", err)
 	}
 	live := &stubLiveness{res: livenessResult{
-		Status: "ok", CredentialID: 9, PrincipalID: 8, ProfileID: 7, ACR: 1, AudienceRegistered: true,
+		Status: "ok", CredentialID: 9, PrincipalID: 8, ProfileID: 7, ACR: 1, Audience: audienceFacts{Registered: true},
 	}}
 	id, err := newTestAuthenticator(v, config.AuthConfig{}, live).Authenticate(bearerRequest(tok))
 	if err != nil {
@@ -150,13 +151,13 @@ func TestAuthenticate_Errors(t *testing.T) {
 		}(), live: &stubLiveness{}, wantErr: ErrNoAuthHeader},
 		{name: "garbage token", req: bearerRequest("x.y.z"), live: &stubLiveness{}, wantErr: ErrInvalidToken},
 		{name: "revoked session", req: bearerRequest(tok),
-			live:    &stubLiveness{res: livenessResult{Status: "session_revoked", AudienceRegistered: true}},
+			live:    &stubLiveness{res: livenessResult{Status: "session_revoked", Audience: audienceFacts{Registered: true}}},
 			wantErr: ErrNotLive, wantCalls: 1, wantStatus: "session_revoked"},
 		{name: "locked profile", req: bearerRequest(tok),
-			live:    &stubLiveness{res: livenessResult{Status: "confined", AudienceRegistered: true}},
+			live:    &stubLiveness{res: livenessResult{Status: "confined", Audience: audienceFacts{Registered: true}}},
 			wantErr: ErrNotLive, wantCalls: 1, wantStatus: "confined"},
 		{name: "unregistered app audience", req: bearerRequest(appTok),
-			live:    &stubLiveness{res: livenessResult{Status: "ok", AudienceRegistered: false}},
+			live:    &stubLiveness{res: livenessResult{Status: "ok", Audience: audienceFacts{}}},
 			wantErr: ErrInvalidToken, wantCalls: 1},
 		{name: "accepted audiences exclude token", req: bearerRequest(appTok),
 			cfg: config.AuthConfig{AcceptedAudiences: []string{"other"}}, live: &stubLiveness{},
@@ -212,6 +213,48 @@ func TestNotLiveError_Code(t *testing.T) {
 		if (want == CodeProfileUnavailable) != (e.LockReason() == status) {
 			t.Errorf("LockReason(%q) = %q", status, e.LockReason())
 		}
+	}
+}
+
+// A delegated child session's token carries the client app's audience; once
+// the parent host session is revoked or expired, session_liveness answers
+// parent_session_ended and the request is refused like any revoked session:
+// 401 users.session_revoked, with no lock reason and no token content in the
+// response.
+func TestRequireAuth_DelegatedChildParentEnded(t *testing.T) {
+	s, v, _ := newTestKeys(t)
+	childTok, _ := issueSession(t, s, func(p *SessionTokenParams) { p.Audience = "billing" })
+	live := &stubLiveness{res: livenessResult{Status: "parent_session_ended",
+		Audience: audienceFacts{Registered: true, Client: true, LiveClient: true}}}
+
+	_, err := newTestAuthenticator(v, config.AuthConfig{}, live).AuthenticateSessionRoute(bearerRequest(childTok))
+	var nl *NotLiveError
+	if !errors.As(err, &nl) || nl.Status != "parent_session_ended" {
+		t.Fatalf("Authenticate err = %v, want NotLiveError parent_session_ended", err)
+	}
+	if nl.Code() != CodeSessionRevoked || nl.LockReason() != "" {
+		t.Errorf("Code/LockReason = %q/%q, want %q and no lock reason", nl.Code(), nl.LockReason(), CodeSessionRevoked)
+	}
+
+	next := &recorder{}
+	rec := httptest.NewRecorder()
+	NewRequireSessionAuth(newTestAuthenticator(v, config.AuthConfig{}, live))(next).ServeHTTP(rec, bearerRequest(childTok))
+	if next.called {
+		t.Fatal("next must not be called")
+	}
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, childTok) {
+		t.Error("response body echoes the access token")
+	}
+	var b errorBody
+	if err := json.Unmarshal([]byte(body), &b); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if b.Error.Code != CodeSessionRevoked || len(b.Error.Details) != 0 {
+		t.Errorf("error = %+v, want %q with no details", b.Error, CodeSessionRevoked)
 	}
 }
 
@@ -288,9 +331,9 @@ func TestNewRequireAuth(t *testing.T) {
 		wantDetail string
 	}{
 		{"missing header", bearerRequest(""), &stubLiveness{}, http.StatusUnauthorized, "unauthorized", ""},
-		{"revoked", bearerRequest(tok), &stubLiveness{res: livenessResult{Status: "session_expired", AudienceRegistered: true}},
+		{"revoked", bearerRequest(tok), &stubLiveness{res: livenessResult{Status: "session_expired", Audience: audienceFacts{Registered: true}}},
 			http.StatusUnauthorized, CodeSessionRevoked, ""},
-		{"profile locked", bearerRequest(tok), &stubLiveness{res: livenessResult{Status: "acr_too_low", AudienceRegistered: true}},
+		{"profile locked", bearerRequest(tok), &stubLiveness{res: livenessResult{Status: "acr_too_low", Audience: audienceFacts{Registered: true}}},
 			http.StatusUnauthorized, CodeProfileUnavailable, "acr_too_low"},
 		{"db fault", bearerRequest(tok), &stubLiveness{err: errors.New("boom")},
 			http.StatusInternalServerError, "internal_error", ""},
@@ -359,7 +402,7 @@ func TestNewResolveOrAnonymous(t *testing.T) {
 	t.Run("revoked session never downgrades", func(t *testing.T) {
 		next := &recorder{}
 		rec := httptest.NewRecorder()
-		live := &stubLiveness{res: livenessResult{Status: "session_revoked", AudienceRegistered: true}}
+		live := &stubLiveness{res: livenessResult{Status: "session_revoked", Audience: audienceFacts{Registered: true}}}
 		NewResolveOrAnonymous(newTestAuthenticator(v, config.AuthConfig{}, live), anon)(next).ServeHTTP(rec, bearerRequest(tok))
 		if next.called || rec.Code != http.StatusUnauthorized {
 			t.Errorf("called=%v status=%d, want 401", next.called, rec.Code)

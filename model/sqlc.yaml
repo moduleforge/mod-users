@@ -16,6 +16,7 @@ sql:
         # These renames keep the Go names unprefixed. Keys are the schema-
         # prefixed, singularized table names sqlc derives.
         rename:
+          mod_users_app_client_origin: AppClientOrigin
           mod_users_auth_challenge: AuthChallenge
           mod_users_auth_signing_key: AuthSigningKey
           mod_users_cred_anon: CredAnon
@@ -27,6 +28,7 @@ sql:
           mod_users_credential: Credential
           mod_users_credential_kind: CredentialKind
           mod_users_credential_party_authorization: CredentialPartyAuthorization
+          mod_users_host_session_cookie: HostSessionCookie
           mod_users_oidc_config: OidcConfig
           mod_users_oidc_provider: OidcProvider
           mod_users_party_authn_policy: PartyAuthnPolicy

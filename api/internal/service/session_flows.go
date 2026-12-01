@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/moduleforge/core-api/apiresp"
+	"github.com/moduleforge/core-api/opctx"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	usersdb "github.com/moduleforge/mod-users/model/db"
 )
@@ -224,7 +225,8 @@ func (s *SessionService) RequestLoginCode(ctx context.Context, email string) err
 //
 // Errors: ErrRefreshReuse (after revoking the whole session with reason
 // refresh_reuse, committed) when the token was already used; ErrSessionRevoked
-// for an unknown or expired token or a session that is no longer live; the
+// for an unknown or expired token or a session that is not live (a
+// delegated child whose parent is revoked or expired included); the
 // profile's unavailability (ProfileUnavailable, ErrAppLoginNotGranted), in
 // which case the rotation is rolled back and the token stays usable.
 func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profileUUID uuid.UUID) (TokenResponse, error) {
@@ -261,7 +263,9 @@ func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profi
 		if err != nil {
 			return fmt.Errorf("sessions: load session: %w", err)
 		}
-		if !s.live(sess) {
+		if live, err := s.sessionLive(ctx, q, sess); err != nil {
+			return err
+		} else if !live {
 			return ErrSessionRevoked
 		}
 		sc, err := s.loadSessionContext(ctx, tx, sess)
@@ -328,24 +332,32 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 // consumes the challenge, checks its session is live, mints a refresh lineage
 // for the tab and runs the landing chain (the session's factor credential's
 // default profile, the user's default, the personal profile, the only
-// available profile). The `login` observation was written when the session
-// was created (CreateSessionInTx).
+// available profile) with the app's invite-only gate. The `login` observation
+// was written when the session was created (CreateSessionInTx, DelegateInTx).
+//
+// The code of an OIDC sign-in carries a host session, which gets its host
+// cookie here (TokenResponse.HostCookie) when it has none and the host serves
+// authorize for client apps; the code of an authorize call carries a delegated
+// child session, so the token it yields has the child's app slug as aud and
+// the child's uuid as sid, and the child's parent must still be live.
 //
 // The code is bound to the browser that started the flow: the challenge stored
 // with it is the SHA-256 of a verifier only that browser holds, and the exchange
 // must present the verifier. The verifier is checked, in constant time, inside
-// the same transaction as the consumption, so a missing or wrong verifier rolls
-// the consumption back: the code is spent only by a successful exchange, and a
-// holder of the bare code cannot burn it for the legitimate browser.
+// the same transaction as the consumption, and a wrong or malformed verifier
+// still spends the code: each code admits one verifier attempt.
 //
 // Errors: ErrInvalidCredentials for an unknown, expired or spent code, or a
 // missing, malformed or wrong verifier (indistinguishable); ErrSessionRevoked
-// when the session is no longer live.
+// when the session, or a delegated child's parent, is not live.
 func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier string) (TokenResponse, error) {
 	if verifier == "" {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
-	var resp TokenResponse
+	var (
+		resp  TokenResponse
+		spent bool
+	)
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		q := s.usersQ(tx)
 		ch, err := s.challenges.ConsumeTokenInTx(ctx, tx, ChallengeLoginHandoff, code)
@@ -356,7 +368,9 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 			return err
 		}
 		if !localauth.VerifyHandoff(verifier, ch.BindingHash) {
-			return ErrInvalidCredentials
+			// Commit the consumption: the failed attempt spends the code.
+			spent = true
+			return nil
 		}
 		if ch.SessionID == 0 {
 			return ErrInvalidCredentials
@@ -365,7 +379,9 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 		if err != nil {
 			return fmt.Errorf("sessions: load session: %w", err)
 		}
-		if !s.live(sess) {
+		if live, err := s.sessionLive(ctx, q, sess); err != nil {
+			return err
+		} else if !live {
 			return ErrSessionRevoked
 		}
 		sc, err := s.loadSessionContext(ctx, tx, sess)
@@ -395,10 +411,17 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 			return err
 		}
 		resp, err = s.tokenResponse(sc, landed, views, &refresh.token)
+		if err != nil {
+			return err
+		}
+		resp.hostCookie, err = s.issueHostCookieOnceInTx(ctx, q, sc)
 		return err
 	})
 	if err != nil {
 		return TokenResponse{}, err
+	}
+	if spent {
+		return TokenResponse{}, ErrInvalidCredentials
 	}
 	return resp, nil
 }
@@ -441,9 +464,15 @@ type ClientCredentialsInput struct {
 // api_key credential, checks credential_profile_availability for the
 // profile, and issues a `cid` token (AUTH_CLIENT_CREDENTIALS_TTL, amr
 // ["swk"], acr the kind's base_acr). It creates no session and writes no
-// observation. Errors: ErrInvalidCredentials for an unknown, revoked or
-// expired client id or a wrong secret; the profile's unavailability
-// (ProfileUnavailable).
+// observation. A request naming an app takes that app's slug as the token's
+// audience and runs the app's invite-only `login` gate for the acting profile
+// before issuing, as sign-in does (the client-credentials audience gate's
+// mint-time half); a request naming no app takes the default audience.
+// Errors: ErrInvalidCredentials for an unknown, revoked or expired client id
+// or a wrong secret; an invalid-input error on app for an unknown or archived
+// app; ErrAppLoginNotGranted when the app's gate refuses the profile, or the
+// step-up action when the gate needs stronger or fresher factors; the
+// profile's unavailability (ProfileUnavailable).
 func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredentialsInput) (TokenResponse, error) {
 	if s.signer == nil {
 		return TokenResponse{}, errors.New("sessions: no token signer configured")
@@ -461,15 +490,28 @@ func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredent
 	}
 	cred := row.Credential
 
-	audience := s.cfg.DefaultAudience
-	if strings.TrimSpace(in.AppSlug) != "" {
-		if _, err := s.ResolveApp(ctx, in.AppSlug); err != nil {
-			return TokenResponse{}, err
-		}
-		audience = strings.TrimSpace(in.AppSlug)
+	kind, err := s.q.GetCredentialKind(ctx, cred.Kind)
+	if err != nil {
+		return TokenResponse{}, fmt.Errorf("sessions: load credential kind: %w", err)
 	}
 
-	views, err := loadProfileViews(ctx, s.pool, viewScope{principalID: cred.PrincipalID, credentialID: cred.ID}, nil)
+	audience := s.cfg.DefaultAudience
+	var gate appGate
+	if slug := strings.TrimSpace(in.AppSlug); slug != "" {
+		app, err := s.coreQ.GetAppBySlug(ctx, slug)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && app.ArchivedAt != nil) {
+			return TokenResponse{}, invalidField("app", "users.app_unknown", "unknown app")
+		}
+		if err != nil {
+			return TokenResponse{}, fmt.Errorf("sessions: resolve app: %w", err)
+		}
+		audience = slug
+		if app.InviteOnly {
+			gate = s.credentialGate(cred.PrincipalID, cred.ID, kind.BaseAcr, app.ID)
+		}
+	}
+
+	views, err := loadProfileViews(ctx, s.pool, viewScope{principalID: cred.PrincipalID, credentialID: cred.ID}, gate)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -497,10 +539,6 @@ func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredent
 		return TokenResponse{}, unavailableError(profile)
 	}
 
-	kind, err := s.q.GetCredentialKind(ctx, cred.Kind)
-	if err != nil {
-		return TokenResponse{}, fmt.Errorf("sessions: load credential kind: %w", err)
-	}
 	principal, err := s.coreQ.GetEntityByID(ctx, cred.PrincipalID)
 	if err != nil {
 		return TokenResponse{}, fmt.Errorf("sessions: load principal: %w", err)
@@ -529,11 +567,48 @@ func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredent
 	}, nil
 }
 
+// credentialGate is the invite-only `login` gate of app appID for a
+// client-credentials token about to be issued: Authorize(ctx-with-candidate,
+// "login", &appID) with the API key as the credential, its kind's base_acr as
+// the assurance and the issue time as auth_time, exactly as the
+// authenticator re-runs it on every request the token makes. An absent
+// authorizer admits nobody.
+func (s *SessionService) credentialGate(principalID, credentialID int64, acr int16, appID int64) appGate {
+	return func(ctx context.Context, profileID int64) (bool, error) {
+		if s.az == nil {
+			return false, nil
+		}
+		// WHY no system-actor marker: the candidate is the API key's own
+		// principal acting as one of its profiles. IMPLIES: the gate is
+		// evaluated with the engine's assurance and owning-party gates applied
+		// to that credential.
+		candidate := opctx.WithAuthContext(ctx, opctx.AuthContext{
+			PrincipalID:  principalID,
+			ProfileID:    profileID,
+			CredentialID: credentialID,
+			ACR:          acr,
+			AuthTime:     s.now(),
+		})
+		err := s.az.Authorize(candidate, opLoginApp, &appID)
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, apiresp.ErrForbidden), errors.Is(err, apiresp.ErrUnauthenticated):
+			return false, nil
+		case isStepUpRequired(err):
+			return false, err
+		default:
+			return false, fmt.Errorf("sessions: app gate: %w", err)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // authenticated session routes
 // ---------------------------------------------------------------------------
 
-// liveSession loads a live session by id (ErrSessionRevoked otherwise).
+// liveSession loads a live session by id (ErrSessionRevoked otherwise). A
+// delegated child whose parent is revoked or expired is not live.
 func (s *SessionService) liveSession(ctx context.Context, q usersdb.Querier, sessionID int64) (usersdb.Session, error) {
 	if sessionID <= 0 {
 		return usersdb.Session{}, ErrSessionRevoked
@@ -545,7 +620,9 @@ func (s *SessionService) liveSession(ctx context.Context, q usersdb.Querier, ses
 	if err != nil {
 		return usersdb.Session{}, fmt.Errorf("sessions: load session: %w", err)
 	}
-	if !s.live(sess) {
+	if live, err := s.sessionLive(ctx, q, sess); err != nil {
+		return usersdb.Session{}, err
+	} else if !live {
 		return usersdb.Session{}, ErrSessionRevoked
 	}
 	return sess, nil
@@ -658,12 +735,22 @@ func (s *SessionService) Fork(ctx context.Context, sessionID int64, profileUUID 
 	return resp, nil
 }
 
-// Logout revokes the caller's session with reason logout (and its
-// impersonation children with parent_revoked), writing a `revoke` `session`
-// observation for each. ctx carries the caller's AuthContext.
+// Logout revokes the caller's session with reason logout, and its
+// impersonation and delegated children with parent_revoked, writing a `revoke`
+// `session` observation for each. A delegated child's logout (an in-app
+// logout) ends that child only: its parent and its sibling children stay live.
+// A host session's logout ends every app session delegated from it and
+// removes its host cookie reference. ctx carries the caller's AuthContext.
 func (s *SessionService) Logout(ctx context.Context, sessionID int64) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		return s.revokeSessionInTx(ctx, tx, s.usersQ(tx), sessionID, SessionRevokeLogout)
+		q := s.usersQ(tx)
+		if err := s.revokeSessionInTx(ctx, tx, q, sessionID, SessionRevokeLogout); err != nil {
+			return err
+		}
+		if _, err := q.DeleteHostSessionCookie(ctx, sessionID); err != nil {
+			return fmt.Errorf("sessions: remove host cookie: %w", err)
+		}
+		return nil
 	})
 }
 

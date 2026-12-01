@@ -7,13 +7,23 @@ info:
 
     ## Authentication
 
-    Bearer is the only security scheme. A sign-in answers with the token
+    Business routes authenticate with the bearer only. A sign-in answers with the token
     response (`TokenResponse`): an EdDSA access token that carries a
     server-side session, plus an opaque refresh token held per client tab.
     Every authenticated request re-checks the session (or credential) and the
-    acting profile; no route reads an authentication cookie. A client that
+    acting profile. `POST /v1/session/authorize` and `POST /v1/session/logout`
+    also read the `mf_host_session` host cookie when no bearer is presented.
+    A client that
     holds no profile after sign-in (`selection_required: true`) calls the
     refresh grant with a chosen `profile_uuid`.
+
+    A token whose audience (`aud`) is a registered client app (an app with a
+    registered client origin) authenticates only on the `/v1/session` routes,
+    where it acts on its own session; `POST /v1/session/authorize` refuses it
+    (403 `users.delegation_not_allowed`) and every other route answers 401
+    `unauthorized`. Browsers at a registered client origin may call
+    `POST /v1/auth/token`, `POST /v1/auth/handoff` and the `/v1/session` routes
+    other than authorize cross-origin, without credentials.
 
     ## Error precedence
 
@@ -108,6 +118,37 @@ components:
         EdDSA access token from the token response of any sign-in (password,
         email code, OIDC handoff, refresh, client credentials) or step-up.
         Pass as `Authorization: Bearer <token>`.
+    hostCookie:
+      type: apiKey
+      in: cookie
+      name: mf_host_session
+      description: |
+        The host cookie: an opaque reference to a live host session, set by
+        a host sign-in on an authorization host that serves authorize for
+        client apps. Only `POST /v1/session/authorize` and
+        `POST /v1/session/logout` read it, only when the request presents no
+        bearer, and only after the request checks (same-origin by
+        `Sec-Fetch-Site`, or by `Origin` when that header is absent, and an
+        `application/json` body). The host GUI sends those calls on its own
+        origin with `credentials: 'same-origin'`. It never yields an access
+        token for the host.
+
+  # -------------------------------------------------------------------------
+  # Reusable headers
+  # -------------------------------------------------------------------------
+  headers:
+    SetHostCookie:
+      description: |
+        On an authorization host that serves authorize for client apps, a
+        sign-in that creates a new host session sets the host cookie twice,
+        with one value: `mf_host_session=<value>; Path=<base>/v1/session/authorize`
+        and `...; Path=<base>/v1/session/logout`, each `HttpOnly; Secure;
+        SameSite=Strict` with no `Domain`, `Expires` at the session's expiry
+        and the matching `Max-Age`. `<base>` is `USERS_COOKIE_PATH`, or the
+        request's mount prefix when unset. The host GUI sends its sign-in
+        calls with `credentials: 'same-origin'` so the browser stores it.
+      schema:
+        type: string
 
   # -------------------------------------------------------------------------
   # Reusable schemas
@@ -541,7 +582,9 @@ components:
       properties:
         code:
           type: string
-          description: The one-time code the OIDC callback redirect carried in `#handoff=`.
+          description: |
+            The one-time code an OIDC callback redirect carried in `#handoff=`,
+            or that `POST /v1/session/authorize` delivered in `#code=`.
         verifier:
           type: string
           minLength: 43
@@ -549,10 +592,102 @@ components:
           pattern: "^[A-Za-z0-9._~-]{43,128}$"
           description: |
             The random verifier whose SHA-256 (unpadded base64url) challenge the
-            browser sent to `GET /v1/auth/oidc/{provider}/start`. The code is
+            browser sent to `GET /v1/auth/oidc/{provider}/start` or the client
+            tab put in the authorize request's `code_challenge`. The code is
             redeemable only with it.
 
     # -- Session requests --
+
+    AuthorizeRequest:
+      type: object
+      required: [client_id, code_challenge, code_challenge_method, state]
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+          maxLength: 128
+          description: The client app's slug.
+        code_challenge:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          description: |
+            The client tab's PKCE challenge: the unpadded base64url SHA-256 of
+            the verifier it later presents to `POST /v1/auth/handoff`.
+        code_challenge_method:
+          type: string
+          enum: [S256]
+        state:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: |
+            The client's opaque anti-forgery value, returned URL-encoded in the
+            redirect fragment and never interpreted by the host.
+        redirect_origin:
+          type: string
+          description: |
+            Optional: which registered origin of the client app receives the
+            code. It must equal a registered origin exactly. Required when the
+            app registered more than one origin; otherwise the app's only
+            registered origin is used. A caller-supplied URL that is not
+            registered is never used.
+        confirm:
+          type: boolean
+          description: |
+            The host cookie path's confirmation. A cookie-authenticated call
+            without `confirm: true` answers an `AuthorizeConfirmation` and
+            issues no code; the host GUI asks the user to confirm the account
+            and re-posts with `confirm: true`. A bearer-authenticated call
+            ignores it.
+
+    AuthorizeConfirmation:
+      type: object
+      required: [confirmation_required, account, client_app]
+      description: |
+        The cookie path's answer to an authorize call without `confirm: true`:
+        every authorize check passed, and the user is asked to continue as
+        `account` to `client_app`. No code is issued and no session is
+        created.
+      properties:
+        confirmation_required:
+          type: boolean
+          enum: [true]
+        account:
+          type: object
+          required: [email, profile]
+          properties:
+            email:
+              type: string
+              nullable: true
+              description: The account's primary email, null when it has none.
+            profile:
+              allOf:
+                - $ref: "#/components/schemas/ProfileView"
+              nullable: true
+              description: The profile to act as, null when no profile is available to act as.
+        client_app:
+          type: object
+          required: [client_id, name]
+          properties:
+            client_id:
+              type: string
+              description: The client app's slug.
+            name:
+              type: string
+              description: The client app's display name.
+
+    AuthorizeResponse:
+      type: object
+      required: [redirect_url]
+      properties:
+        redirect_url:
+          type: string
+          description: |
+            `<registered origin>/auth/callback#code=<code>&state=<state>`, with
+            the code and state URL-encoded. The code is single use, lives 60
+            seconds, and redeems only with the verifier of `code_challenge`.
 
     SwitchRequest:
       type: object
@@ -1693,6 +1828,9 @@ paths:
       responses:
         "201":
           description: Bootstrapped; token response of a password session landing on the administrator profile.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1740,6 +1878,9 @@ paths:
       responses:
         "201":
           description: Registered; token response for the new session.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1772,6 +1913,9 @@ paths:
       responses:
         "200":
           description: Signed in.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1807,12 +1951,18 @@ paths:
       responses:
         "201":
           description: Guest created; token response plus the one-time `device_token`.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AnonymousTokenResponse"
         "200":
           description: Existing guest signed back in.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1864,6 +2014,9 @@ paths:
       responses:
         "200":
           description: Code valid; token response.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -1939,7 +2092,12 @@ paths:
         `grant_type` `client_credentials` (with `client_id`, `client_secret`, optional
         `profile_uuid` and `app`) issues an access token for an API key, with no
         session and no refresh token. Bad credentials are 401
-        `users.invalid_credentials`.
+        `users.invalid_credentials`. With `app`, the token's audience is that app's
+        slug and, when the app is invite-only, the app's `login` grant is checked for
+        the acting profile before the token is issued (403
+        `users.app_login_not_granted`, or 409 `users.step_up_required`); the same
+        check runs again on every request the token makes. Without `app` the token
+        carries the default audience.
       tags: [Auth]
       operationId: token
       security: []
@@ -1962,12 +2120,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/StepUpRequired"
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 
   /v1/auth/handoff:
     post:
-      summary: Exchange an OIDC handoff code for tokens
+      summary: Exchange a handoff or authorize code for tokens
       description: |
         Exchanges the one-time code an OIDC callback redirect carried
         (`#handoff=<code>`) for the token response, once. The request must also carry
@@ -1975,8 +2135,13 @@ paths:
         code is bound to that challenge and cannot be redeemed without the
         verifier. A missing `code` or `verifier` is 400; a spent, expired or unknown
         code, or a wrong or malformed verifier, is 401 `users.invalid_credentials`
-        (the causes are indistinguishable). A wrong verifier does not spend the
-        code.
+        (the causes are indistinguishable). A wrong or malformed verifier spends
+        the code: each code admits one verifier attempt. The same route redeems
+        the code of `POST /v1/session/authorize` (`#code=` on the client app's
+        `/auth/callback`): the token response is then for the delegated child
+        session, with `aud` the client app's slug and `sid` the child's uuid, and
+        a child whose host session is revoked or expired is 401
+        `users.session_revoked`.
       tags: [Auth]
       operationId: handoff
       security: []
@@ -1989,6 +2154,9 @@ paths:
       responses:
         "200":
           description: Token response.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetHostCookie"
           content:
             application/json:
               schema:
@@ -2030,6 +2198,73 @@ paths:
                       type: string
                       description: Human-friendly label suitable for a button.
                       example: Google
+        "503":
+          $ref: "#/components/responses/OIDCNotConfirmed"
+
+  /v1/auth/host:
+    get:
+      summary: Discover the authorization host
+      description: |
+        Public discovery of the authorization host this deployment signs
+        users in against. A deployment that is its own host answers
+        `{"mode": "local"}`: the client shows its own login form. A client
+        app (a managed app that delegates sign-in to a host) answers
+        `{"mode": "remote", ...}` with the host's API base URL, the URL of the
+        host's authorize page and this app's own `client_id` (its slug), and
+        mounts no other `/v1/auth` route, so every sign-in, token, handoff,
+        provider and OIDC route answers 404 there. A client app also mounts no
+        `/v1/session` or `/v1/impersonations` route, no `/v1/bootstrap` or
+        `/v1/oidc-config` route, and from `/v1/me` only `GET /v1/me`,
+        `GET /v1/me/identifiers` and `GET /v1/me/credentials`. The answer is
+        never cached (`Cache-Control: no-store`). A client app is exempt from
+        the OIDC-onboarding gate, so it never answers 503 here.
+      tags: [Auth]
+      security: []
+      operationId: getAuthHost
+      responses:
+        "200":
+          description: The authorization host this deployment uses.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [mode]
+                    properties:
+                      mode:
+                        type: string
+                        enum: [local]
+                  - type: object
+                    required: [mode, api_base_url, authorize_url, client_id]
+                    properties:
+                      mode:
+                        type: string
+                        enum: [remote]
+                      api_base_url:
+                        type: string
+                        format: uri
+                        description: |
+                          Origin of the authorization host's API, the base of
+                          every session call the client app's SPA makes.
+                        example: https://host.example.com
+                      authorize_url:
+                        type: string
+                        format: uri
+                        description: |
+                          The host GUI's authorize page. Its origin equals
+                          `api_base_url`'s, because the host serves its GUI
+                          and API from one origin.
+                        example: https://host.example.com/auth/authorize
+                      client_id:
+                        type: string
+                        description: This app's own slug, as the host knows it.
+                        example: app-todo
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 
@@ -2330,18 +2565,154 @@ paths:
         "409":
           $ref: "#/components/responses/StepUpRequired"
 
+  /v1/session/authorize:
+    post:
+      summary: Delegate the host session to a client app
+      description: |
+        Delegates the caller's host session to the registered client app
+        `client_id`: the host finds or creates the live delegated child session
+        of (this session, the app), with the host session's factors,
+        `auth_time` and expiry, runs the app's `login` gate, and answers the URL
+        the host GUI navigates to. The redirect target is built only from the
+        app's registered origins. Every response carries
+        `Cache-Control: no-store`, and no error carries a `redirect_url` or a
+        code.
+
+        The caller's session must be a live host session: not a delegated
+        child, not an impersonation, and of the host's own audience. Each host
+        session may call this route `AUTH_AUTHORIZE_RATE_LIMIT` times per
+        minute (default 30); every call counts, refused ones included.
+
+        The caller authenticates with a bearer token or, when it presents no
+        `Authorization` header, with the host cookie (`mf_host_session`),
+        sent by the host GUI on its own origin with
+        `credentials: 'same-origin'`. Every request, either way, must first
+        pass the request checks: `Sec-Fetch-Site: same-origin`, or, when
+        `Sec-Fetch-Site` is absent, an `Origin` equal to the host's own
+        origin; and `Content-Type: application/json`. On the cookie path a
+        call without `confirm: true` runs every check below and answers
+        `AuthorizeConfirmation` with no code; the re-post with
+        `confirm: true` runs them again and answers the redirect URL. The
+        bearer path ignores `confirm`. A bearer that fails verification
+        never falls back to the cookie.
+
+        Errors, in order: 403 `forbidden` (no detail) for a request failing
+        the request checks, before any bearer is verified or cookie read;
+        401 for no live session (no bearer and no live host cookie, more than
+        one `mf_host_session` cookie, or a bearer that fails verification);
+        400 `invalid_input` for a
+        malformed request (per-field codes `users.client_id_required`,
+        `users.code_challenge_required`, `users.code_challenge_invalid`,
+        `users.code_challenge_method_invalid`, `users.state_required`,
+        `users.state_invalid`, and `users.redirect_origin_required` when the
+        app registered several origins and none was named); 429
+        `rate_limited` over the limit; 403 `forbidden` with detail
+        `users.delegation_not_allowed` for a delegated, impersonation or
+        client-audience source session, `users.client_not_registered` for an
+        unknown or archived app, an app with no registered origin, or an
+        unregistered `redirect_origin` (answered identically), and
+        `users.app_login_not_granted` when the account holds no `login` grant
+        on the app; 409 `users.step_up_required` (action) when the app's gate
+        needs a fresher authentication.
+      tags: [Session]
+      operationId: authorize
+      security:
+        - bearerAuth: []
+        - hostCookie: []
+      parameters:
+        - name: Sec-Fetch-Site
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Must be `same-origin` when present.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: |
+            Must equal the host's own origin when `Sec-Fetch-Site` is absent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorizeRequest"
+      responses:
+        "200":
+          description: |
+            The redirect URL carrying the one-time code, or, on the cookie
+            path without `confirm: true`, the account to confirm.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AuthorizeResponse"
+                  - $ref: "#/components/schemas/AuthorizeConfirmation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/StepUpRequired"
+        "429":
+          description: |
+            The host session exceeded `AUTH_AUTHORIZE_RATE_LIMIT` authorize
+            calls in the current minute (`error.code: rate_limited`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/session/logout:
     post:
       summary: Log out
       description: |
-        Revokes the caller's session (revoke reason `logout`) and its refresh lineages. The body is ignored.
+        Revokes one session (revoke reason `logout`) and its refresh
+        lineages. A host session's logout also revokes every app session
+        delegated from it (revoke reason `parent_revoked`). A delegated child's
+        logout (an in-app logout) revokes that child only: the host session and
+        the other apps' sessions stay live. The body is ignored.
+
+        With a bearer token, the bearer's session ends; the host cookie, when
+        the request carries it, is cleared only when it resolves that same
+        session, and is otherwise left with its session untouched. With only
+        the host cookie (the host GUI, on its own origin with
+        `credentials: 'same-origin'`), the session the cookie resolves ends
+        and the cookie is cleared (`Max-Age=0` on both of its paths, with the
+        attributes it was set with). A request carrying the host cookie must
+        pass the request checks (`Sec-Fetch-Site: same-origin`, or the
+        host's own `Origin` when that header is absent, and
+        `Content-Type: application/json`), or it answers 403 `forbidden` and
+        ends nothing; a client SPA's logout carries no cookie and is not
+        checked. More than one `mf_host_session` cookie answers 401.
       tags: [Session]
       operationId: logout
+      security:
+        - bearerAuth: []
+        - hostCookie: []
       responses:
         "204":
           description: Session revoked.
+          headers:
+            Set-Cookie:
+              description: |
+                Present when the logout clears the host cookie: two
+                `mf_host_session=; Max-Age=0` cookies, one per path.
+              schema:
+                type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   # -- Impersonations (bearer) --
 

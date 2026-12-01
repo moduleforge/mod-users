@@ -54,6 +54,13 @@ beforeEach(() => {
   setStoredRefreshToken('refresh');
   responder = defaultResponder;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    // Discovery is not under test: a mounted AuthProvider's lookup answers local.
+    if (String(url).endsWith('/v1/auth/host')) {
+      return new Response(JSON.stringify({ mode: 'local' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     const call: Call = {
       url: String(url),
       method: init?.method ?? 'GET',

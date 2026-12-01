@@ -31,6 +31,18 @@ export interface UsersApiConfig {
    */
   baseUrl?: string;
   /**
+   * Origin of the authorization host's API, the base URL of every session call
+   * (refresh, handoff, session read, switch, fork, step-up, logout) when this
+   * app delegates sign-in to a host. Normally left unset: a client app learns
+   * it from `GET /v1/auth/host` (`discoverAuthHost`, run by `AuthProvider` and
+   * `signIn`). Set it only to pin the host; discovery then fails when the host
+   * names a different origin. An absolute `https` origin (`http` only for
+   * `localhost` or `*.localhost`) with no path, query, fragment or credentials.
+   * Unset on a host's own GUI and on a singleton app: every call then goes to
+   * `baseUrl`.
+   */
+  authHostUrl?: string;
+  /**
    * sessionStorage key holding the tab's access token (default `'auth_token'`,
    * the key core-gui's api-client reads). The refresh token, active profile
    * uuid and handoff verifier are stored under suffixed variants of this key.
@@ -86,6 +98,7 @@ export interface UnauthenticatedContext {
 export const DEFAULT_UNAUTHENTICATED_REDIRECT_URL: string = USERS_GUI_ROUTES.login;
 
 let configuredBaseUrl: string | undefined;
+let configuredAuthHostUrl: string | undefined;
 let configuredTokenKey: string | undefined;
 let configuredForkTimeoutMs: number | undefined;
 let configuredRedirectUrl: string | undefined;
@@ -126,6 +139,56 @@ function normalizeBaseUrl(value: unknown): string {
   throw new TypeError(
     "configureUsersApi: baseUrl must be '', an absolute http(s) URL, or a path starting with a single '/'",
   );
+}
+
+/**
+ * What `GET /v1/auth/host` told this page: `local` (this deployment is its own
+ * host) or `remote` (a client app: `apiBaseUrl` is the host's API origin,
+ * `authorizeUrl` the host GUI's authorize page, `clientId` this app's slug).
+ */
+export type AuthHostInfo =
+  | { mode: 'local' }
+  | {
+      mode: 'remote';
+      apiBaseUrl: string;
+      authorizeUrl: string;
+      clientId: string;
+    };
+
+/** True for `localhost` and `*.localhost`, the hosts allowed to use plain `http`. */
+function isLocalhostName(hostname: string): boolean {
+  return hostname === 'localhost' || hostname.endsWith('.localhost');
+}
+
+/**
+ * Parses a host URL the library is willing to talk to: absolute, `https`
+ * (`http` only for `localhost` or `*.localhost`), no credentials, no query and
+ * no fragment. Returns null for anything else. Shared by the `authHostUrl`
+ * setting and the discovery response check so both apply one rule.
+ */
+export function parseAuthHostUrl(value: unknown): URL | null {
+  if (typeof value !== 'string') return null;
+  if (CONTROL_CHARS.test(value) || value.includes('\\')) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  const secure =
+    parsed.protocol === 'https:' ||
+    (parsed.protocol === 'http:' && isLocalhostName(parsed.hostname));
+  if (!secure) return null;
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  if (parsed.search !== '' || parsed.hash !== '') return null;
+  return parsed;
+}
+
+/** The origin of `value` when it is a valid bare host origin (no path), else null. */
+export function parseAuthHostOrigin(value: unknown): string | null {
+  const parsed = parseAuthHostUrl(value);
+  if (!parsed || parsed.pathname !== '/') return null;
+  return parsed.origin;
 }
 
 /**
@@ -228,6 +291,16 @@ function validateOnUnauthenticated(
 export function configureUsersApi(config: UsersApiConfig): void {
   const nextBaseUrl =
     config.baseUrl !== undefined ? normalizeBaseUrl(config.baseUrl) : undefined;
+  let nextAuthHostUrl: string | undefined;
+  if (config.authHostUrl !== undefined) {
+    const origin = parseAuthHostOrigin(config.authHostUrl);
+    if (origin === null) {
+      throw new TypeError(
+        "configureUsersApi: authHostUrl must be an absolute https origin (http only for localhost or *.localhost) with no path, query, fragment or credentials",
+      );
+    }
+    nextAuthHostUrl = origin;
+  }
   if (config.tokenStorageKey !== undefined) {
     if (
       typeof config.tokenStorageKey !== 'string' ||
@@ -263,6 +336,7 @@ export function configureUsersApi(config: UsersApiConfig): void {
       ? validateOnUnauthenticated(config.onUnauthenticated)
       : undefined;
   if (nextBaseUrl !== undefined) configuredBaseUrl = nextBaseUrl;
+  if (nextAuthHostUrl !== undefined) configuredAuthHostUrl = nextAuthHostUrl;
   if (config.tokenStorageKey !== undefined) {
     configuredTokenKey = config.tokenStorageKey;
   }
@@ -277,6 +351,9 @@ export function configureUsersApi(config: UsersApiConfig): void {
 /** Restores all defaults. Primarily a test helper. */
 export function resetUsersApiConfig(): void {
   configuredBaseUrl = undefined;
+  configuredAuthHostUrl = undefined;
+  authHostDiscovery = null;
+  discoveredAuthHost = null;
   configuredTokenKey = undefined;
   configuredForkTimeoutMs = undefined;
   configuredRedirectUrl = undefined;
@@ -308,6 +385,43 @@ export function getApiBaseUrl(): string {
     if (typeof w === 'string') return w;
   }
   return DEFAULT_BASE_URL;
+}
+
+let authHostDiscovery: Promise<AuthHostInfo> | null = null;
+let discoveredAuthHost: AuthHostInfo | null = null;
+
+/**
+ * The origin of the authorization host's API when this page delegates sign-in
+ * to one: the configured `authHostUrl`, else the origin discovery found, else
+ * null (this page is its own host, or discovery has not run). Every session
+ * call goes here when it is non-null and to `getApiBaseUrl()` otherwise.
+ */
+export function getAuthHostUrl(): string | null {
+  if (configuredAuthHostUrl !== undefined) return configuredAuthHostUrl;
+  return discoveredAuthHost?.mode === 'remote'
+    ? discoveredAuthHost.apiBaseUrl
+    : null;
+}
+
+/** The discovery answer once it has resolved, else null. Page-lifetime cache. */
+export function getDiscoveredAuthHost(): AuthHostInfo | null {
+  return discoveredAuthHost;
+}
+
+/** The in-flight or settled discovery request, shared by every caller. */
+export function getAuthHostDiscovery(): Promise<AuthHostInfo> | null {
+  return authHostDiscovery;
+}
+
+/** Records the shared discovery request, or `null` to let the next call retry. */
+export function setAuthHostDiscovery(pending: Promise<AuthHostInfo> | null): void {
+  authHostDiscovery = pending;
+  if (pending === null) discoveredAuthHost = null;
+}
+
+/** Records the resolved discovery answer. */
+export function setDiscoveredAuthHost(info: AuthHostInfo): void {
+  discoveredAuthHost = info;
 }
 
 /** The configured 401 return-param name, or null when none is configured. */
@@ -398,6 +512,9 @@ function removeTab(key: string): void {
 const refreshKey = (): string => `${getTokenStorageKey()}.refresh`;
 const profileKey = (): string => `${getTokenStorageKey()}.profile`;
 const verifierKey = (): string => `${getTokenStorageKey()}.handoff_verifier`;
+const signInStateKey = (): string => `${getTokenStorageKey()}.signin_state`;
+const signInReturnKey = (): string => `${getTokenStorageKey()}.signin_return`;
+const signInAttemptKey = (): string => `${getTokenStorageKey()}.signin_attempt`;
 const selectionKey = (): string => `${getTokenStorageKey()}.selection`;
 const selectionReturnKey = (): string => `${getTokenStorageKey()}.selection_return`;
 const impersonatingKey = (): string => `${getTokenStorageKey()}.impersonating`;
@@ -561,6 +678,40 @@ export function clearStoredHandoffVerifier(): void {
   removeTab(verifierKey());
 }
 
+/** The pending remote sign-in's `state` value, or null when this tab started none. */
+export function getStoredSignInState(): string | null {
+  return readTab(signInStateKey());
+}
+
+/** The path to resume at after the pending remote sign-in, or null. Validate before use. */
+export function getStoredSignInReturnPath(): string | null {
+  return readTab(signInReturnKey());
+}
+
+/** Stores the pending remote sign-in's `state` and return path for this tab only. */
+export function setStoredSignIn(state: string, returnPath: string): void {
+  writeTab(signInStateKey(), state);
+  writeTab(signInReturnKey(), returnPath);
+}
+
+/** Forgets the pending remote sign-in's `state` and return path. */
+export function clearStoredSignIn(): void {
+  removeTab(signInStateKey());
+  removeTab(signInReturnKey());
+}
+
+/** Epoch ms at which this tab last started a remote sign-in, or null. */
+export function getStoredSignInAttempt(): number | null {
+  const raw = readTab(signInAttemptKey());
+  if (raw === null) return null;
+  const at = Number(raw);
+  return Number.isFinite(at) ? at : null;
+}
+
+export function setStoredSignInAttempt(at: number): void {
+  writeTab(signInAttemptKey(), String(at));
+}
+
 /** Current `pathname + search` when it is a safe site path, else `'/'`. */
 function currentReturnPath(): string {
   if (typeof window === 'undefined') return '/';
@@ -582,11 +733,14 @@ function sameOriginPathname(target: string): string | null {
 /**
  * Shared unauthenticated handling for `request()` and the auth context: clears
  * the tab's tokens, then runs the custom `onUnauthenticated` handler if
- * configured, else the default redirect to the configured login route. This
+ * configured, else (for a client app) `reauthorize`, else the default
+ * redirect to the configured login route. This
  * is the ONLY place the library navigates on loss of authentication, so an
  * app overrides it in one spot. A no-op without a window (SSR).
  */
-export function handleUnauthenticated(): void {
+export function handleUnauthenticated(
+  reauthorize?: (returnPath: string) => void,
+): void {
   if (typeof window === 'undefined') return;
   clearStoredSession();
   const returnPath = currentReturnPath();
@@ -598,6 +752,11 @@ export function handleUnauthenticated(): void {
       // about to receive; surface it for debugging instead.
       console.error('users: onUnauthenticated handler threw', error);
     }
+    return;
+  }
+  if (reauthorize) {
+    // A client app has no local login route: the host signs the user in again.
+    reauthorize(returnPath);
     return;
   }
   let target = configuredRedirectUrl ?? DEFAULT_UNAUTHENTICATED_REDIRECT_URL;

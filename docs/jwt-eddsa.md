@@ -11,7 +11,7 @@ A token is a **carrier**, not an authority: it names a server-side session (`sid
 | Claim | Meaning |
 |---|---|
 | `iss` | `LOCAL_ISSUER` |
-| `aud` | The session's app slug, else `AUTH_DEFAULT_AUDIENCE` (client credentials: `AUTH_DEFAULT_AUDIENCE` or the requested app slug). A token is accepted only if `aud` is in `AUTH_ACCEPTED_AUDIENCES` or, when that is empty, is the default audience or a registered, non-archived app's slug |
+| `aud` | The session's app slug, else `AUTH_DEFAULT_AUDIENCE` (client credentials: `AUTH_DEFAULT_AUDIENCE` or the requested app slug). A token is accepted only if `aud` is in `AUTH_ACCEPTED_AUDIENCES` or, when that is empty, is the default audience or a registered, non-archived app's slug. A registered client app's audience (an app with a registered client origin) is accepted only on the `/v1/session` routes, whatever `AUTH_ACCEPTED_AUDIENCES` holds, and refused on every other route. |
 | `sub` | The principal uuid (under impersonation, the impersonated holder's) |
 | `sid` or `cid` | The session uuid, or the credential uuid for a client-credentials token. Exactly one |
 | `prof` | The acting profile uuid |
@@ -25,7 +25,7 @@ There are no `email`, `roles`, impersonation-subject or anonymity claims.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `JWT_SIGNING_KEY` | unset | Ed25519 private key, PKCS#8 PEM. When unset, a key is generated on first boot and persisted in `mod_users.auth_signing_keys` (see "Persisted signing key") |
+| `JWT_SIGNING_KEY` | unset | Ed25519 private key, PKCS#8 PEM. When unset, a key is generated on first boot and persisted in `mod_users.auth_signing_keys` (see "Persisted signing key"); a client app (`AUTH_HOST_URL` set) generates none and verifies with `JWT_VERIFY_PUBLIC_KEYS` alone |
 | `JWT_SIGNING_KID` | unset | Optional key id placed in the JWT `kid` header. Max 128 bytes of printable ASCII, no whitespace. Recommended so rotation works |
 | `JWT_VERIFY_PUBLIC_KEYS` | unset | Additional public keys accepted for verification: either one PKIX PEM public key (matches tokens with no `kid` header) or a JSON object mapping `kid` to PKIX PEM (at most 32 keys). Used for rotation and for verify-only services |
 | `JWT_SECRET` | unset | Optional explicit HMAC key for the OAuth `state` parameter of the OIDC flow only; when unset, that key is derived from the signing key (see "Derived OAuth state key"). It signs nothing else and is never accepted as an access-token verification key |

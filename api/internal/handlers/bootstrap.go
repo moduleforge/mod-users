@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/moduleforge/core-api/apiresp"
+	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -40,7 +41,13 @@ func NewBootstrapHandler(boot *svc.BootstrapService, setup *OIDCConfigHandler) *
 // Both are public: the caller must not apply the authentication middleware
 // or the OIDC-confirmed gate (the bootstrap may precede the OIDC
 // configuration).
+//
+// A client app (a setup handler constructed with a remote authorization host)
+// never bootstraps, so it mounts neither route: both answer 404 there.
 func RegisterBootstrapRoutes(r chi.Router, h *BootstrapHandler) {
+	if h.setup != nil && h.setup.IsRemoteHost() {
+		return
+	}
 	r.Get("/status", h.Status)
 	r.Post("/", h.Bootstrap)
 }
@@ -133,6 +140,7 @@ func (h *BootstrapHandler) Bootstrap(w http.ResponseWriter, r *http.Request) {
 	if err := h.setup.AfterBootstrap(r.Context()); err != nil {
 		slog.WarnContext(r.Context(), "bootstrap: refresh setup-token state", "error", err)
 	}
+	localauth.SetIssuedHostCookie(w, r, res.Token.HostCookie())
 	apiresp.WriteJSON(w, http.StatusCreated, res.Token)
 }
 

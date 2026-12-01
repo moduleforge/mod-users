@@ -210,6 +210,17 @@ provides:
       args:
         - service:observerGroup
 
+    # appClientOriginService — the client-origin registry
+    # (mod_users.app_client_origins): RegisterOriginInTx, RemoveOriginInTx and
+    # ListOriginsInTx by app slug, in the caller's transaction. The host's
+    # deployer (MFManager) registers a client app's browser origins at deploy;
+    # they are the only redirect targets of POST /v1/session/authorize. It has
+    # no HTTP route and holds no state.
+    - name: appClientOriginService
+      type: "*usersservice.AppClientOriginService"
+      constructor: usersservice.NewAppClientOriginService
+      args: []
+
     # collaboratorGate — the outside-collaborator check mod-authz consults when
     # a profile outside a party's own is added to the party's actor group or
     # named as a grant actor: it compares the profile holder's credentials with
@@ -299,6 +310,7 @@ provides:
         - expr:oauthOrchestrator.EnvNoOIDCAccounts()
         - service:operatorAdminChecker
         - queries:coredb
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # authHandler — local auth handler; serves /v1/auth/*.
     # smtp infra singleton satisfies the authhandlers.Sender interface.
@@ -316,6 +328,7 @@ provides:
         - service:oauthOrchestrator
         - infra:smtp                 # *email.SMTPSender — satisfies authhandlers.Sender
         - field:cfg.Server.GUIBaseURL
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # oidcHandler — OIDC sign-in start and callback (/v1/auth), plus the link
     # start (/v1/me) and the step-up start (/v1/session).
@@ -357,13 +370,18 @@ provides:
       args:
         - service:userService
         - service:profileService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
-    # sessionHandler — /v1/session: current session, switch, fork, step-up, logout.
+    # sessionHandler — /v1/session: current session, switch, fork, step-up,
+    # logout, and authorize (delegation of the host session to a registered
+    # client app). It authenticates its routes itself with the authenticator.
     - name: sessionHandler
       type: "*handlers.SessionHandler"
       constructor: handlers.NewSessionHandler
       args:
         - service:sessionService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
+        - service:authenticator
 
     # impersonationHandler — /v1/impersonations: start, renew and end.
     - name: impersonationHandler
@@ -371,6 +389,7 @@ provides:
       constructor: handlers.NewImpersonationHandler
       args:
         - service:impersonationService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # principalsHandler — /v1/principals: list, read, disable and enable.
     - name: principalsHandler
@@ -446,6 +465,7 @@ provides:
         - service:oauthOrchestrator
         - infra:smtp
         - field:cfg.Server.GUIBaseURL
+        - expr:cfg.Auth.RemoteHost()
       register: authhandlers.RegisterRoutes
       register_args:
         - service:oidcHandler
@@ -469,6 +489,7 @@ provides:
         - expr:oauthOrchestrator.EnvNoOIDCAccounts()
         - service:operatorAdminChecker
         - queries:coredb
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
       register: handlers.RegisterOIDCConfigRoutes
       register_args:
         - service:providersHandler
@@ -482,7 +503,12 @@ provides:
       register: handlers.RegisterBootstrapRoutes
 
     # /v1/session — current session, switch, fork, step-up (password, email
-    # code, OIDC) and logout. Every route is bearer-authenticated.
+    # code, OIDC), logout and authorize. RegisterSessionRoutes authenticates
+    # every route itself, so the group takes no authentication middleware: a
+    # bearer token, which here may also carry a registered client app's
+    # audience (acting only on that token's own session; authorize refuses
+    # such a token), and on authorize and logout alone, after the host
+    # cookie's request checks, the host cookie when no bearer is presented.
     # register_args supplies the OIDC handler for the step-up start.
     - prefix: /v1/session
       handler: sessionHandler
@@ -491,7 +517,6 @@ provides:
         - service:oidcHandler
       middleware:
         - requireOIDCConfirmed
-        - requireAuth
 
     # /v1/impersonations — start (POST /), renew (POST /current/renew) and end
     # (DELETE /current) an impersonation session. Authorization is enforced at
@@ -564,6 +589,7 @@ provides:
       constructor: auth.RequireOIDCConfirmed
       args:
         - method:onboardingHandler.CurrentState
+        - expr:cfg.Auth.RemoteHost() # nil when this app is its own host; a client app passes through
 
     # resolveOrAnonymous is opt-in middleware: it behaves exactly like
     # requireAuth except a request presenting no Authorization header at all
@@ -592,6 +618,23 @@ provides:
       args:
         - service:authenticator
         - service:anonymousActor
+
+# hooks: a module hook builds one value and hands it to already-constructed
+# values through setter calls, before the router is built
+# (docs-mf-standards manifest-spec.md, "hooks").
+hooks:
+  # clientOriginLookup is the registered client-origin lookup of the host's
+  # dynamic CORS policy (mod_users.app_client_origins, one indexed probe per
+  # cross-origin request). server.New(cfg) reads it from cfg, so it is set on
+  # cfg here, before the router is built; a client app (AUTH_HOST_URL set)
+  # ignores it. The server alias is the mod-users api/server package every
+  # composing app already imports for server.New.
+  clientOriginLookup:
+    symbol: server.NewClientOriginLookup
+    args:
+      - infra:pool
+    registeredOn:
+      - method:cfg.SetClientOriginLookup
 
 requires:
   services:

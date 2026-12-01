@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { StepUpDialog } from './step-up-dialog';
 import { api, ApiActionRequiredError } from '../lib/api';
 import { getStoredToken } from '../lib/config';
+import { stubLocation } from '../test-support/remote-host';
 import { PROFILE_A, tokenResponse } from '../test-support/users-fixtures';
 import {
   errorReply,
@@ -141,6 +142,56 @@ describe('StepUpDialog', () => {
       void api.me.sessions.list().catch(() => undefined);
     });
     await screen.findByRole('button', { name: 'Continue with Google' });
+  });
+
+  describe('OIDC return path', () => {
+    async function chooseProvider(startReturns: Array<string | undefined>) {
+      const original = api.session.stepUp.startOidc;
+      api.session.stepUp.startOidc = (async (_id: string, returnPath?: string) => {
+        startReturns.push(returnPath);
+        return { authorize_url: 'https://idp.test/authorize' };
+      }) as typeof original;
+      const gate = gatedSessions();
+      await mountSignedIn(
+        <StepUpDialog providers={[{ id: 'google', display_name: 'Google' }]} />,
+        { profiles: [PROFILE_A], routes: { 'GET /v1/me/sessions': gate.route } },
+      );
+      act(() => {
+        void api.me.sessions.list().catch(() => undefined);
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+      return () => {
+        api.session.stepUp.startOidc = original;
+      };
+    }
+
+    test('passes the path with its query string', async () => {
+      const path =
+        '/auth/authorize?client_id=a&code_challenge=c&code_challenge_method=S256&state=s';
+      const stub = stubLocation(`http://localhost:8080${path}`);
+      const returns: Array<string | undefined> = [];
+      const restore = await chooseProvider(returns);
+      try {
+        await waitFor(() => expect(stub.assigned).toEqual(['https://idp.test/authorize']));
+        expect(returns).toEqual([path]);
+      } finally {
+        restore();
+        stub.restore();
+      }
+    });
+
+    test('passes undefined when the location is not a safe return path', async () => {
+      const stub = stubLocation('http://localhost:8080//evil.test/x?y=1');
+      const returns: Array<string | undefined> = [];
+      const restore = await chooseProvider(returns);
+      try {
+        await waitFor(() => expect(stub.assigned).toEqual(['https://idp.test/authorize']));
+        expect(returns).toEqual([undefined]);
+      } finally {
+        restore();
+        stub.restore();
+      }
+    });
   });
 
   test('a non-step-up failure on a factor call shows the server message', async () => {

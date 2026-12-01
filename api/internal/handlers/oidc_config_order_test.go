@@ -241,14 +241,14 @@ func TestOrderOIDC_Create_Existing_409(t *testing.T) {
 func TestOrderOIDC_ComposedRouter_NoRequireAuth(t *testing.T) {
 	f := orderOIDCNewFixture(t)
 	oauth := newEmptyOAuth(t)
-	authH := authhandlers.New(nil, nil, nil, nil, nil, nil, nil, oauth, nil, "http://gui.test")
+	authH := authhandlers.New(nil, nil, nil, nil, nil, nil, nil, oauth, nil, "http://gui.test", nil)
 	requireAuth := auth.NewRequireAuth(auth.NewAuthenticator(nil, nil, config.AuthConfig{}))
 
 	r := chi.NewRouter()
 	r.Route("/v1", func(r chi.Router) {
 		r.Route("/me", func(r chi.Router) {
 			r.Use(requireAuth)
-			me.RegisterMeRoutes(r, me.NewMeHandler(nil, nil))
+			me.RegisterMeRoutes(r, me.NewMeHandler(nil, nil, nil), nil)
 		})
 		r.Route("/principals", func(r chi.Router) {
 			r.Use(requireAuth)
@@ -256,7 +256,7 @@ func TestOrderOIDC_ComposedRouter_NoRequireAuth(t *testing.T) {
 		})
 		r.Route("/session", func(r chi.Router) {
 			r.Use(requireAuth)
-			session.RegisterSessionRoutes(r, session.NewSessionHandler(nil))
+			session.RegisterSessionRoutes(r, session.NewSessionHandler(nil, nil, nil), nil)
 		})
 		r.Route("/oidc-config", func(r chi.Router) { RegisterOIDCConfigRoutes(r, f.confirmer, f.providers) })
 		r.Route("/auth", func(r chi.Router) { authhandlers.RegisterRoutes(r, authH, nil) })

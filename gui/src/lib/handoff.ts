@@ -35,6 +35,18 @@ function base64Url(bytes: Uint8Array): string {
  * the API's accepted range of 43 to 128 `[A-Za-z0-9-._~]` characters.
  */
 export function generateHandoffVerifier(): string {
+  return randomToken();
+}
+
+/**
+ * A cryptographically random anti-forgery `state` for a remote sign-in: the
+ * same 32-byte base64url shape as a verifier, generated independently of it.
+ */
+export function generateSignInState(): string {
+  return randomToken();
+}
+
+function randomToken(): string {
   const bytes = new Uint8Array(VERIFIER_BYTES);
   webCrypto().getRandomValues(bytes);
   return base64Url(bytes);

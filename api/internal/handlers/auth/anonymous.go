@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/moduleforge/core-api/apiresp"
+	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -69,6 +70,7 @@ func (h *Handler) Anonymous(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, err)
 			return
 		}
+		localauth.SetIssuedHostCookie(w, r, resp.HostCookie())
 		apiresp.WriteJSON(w, http.StatusOK, anonymousResponse{TokenResponse: resp})
 		return
 	}
@@ -96,5 +98,6 @@ func (h *Handler) Anonymous(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	localauth.SetIssuedHostCookie(w, r, out.HostCookie())
 	apiresp.WriteJSON(w, http.StatusCreated, out)
 }

@@ -74,6 +74,21 @@ type SessionConfig struct {
 	// ImpersonationMax is AUTH_IMPERSONATION_MAX: the longest an impersonation
 	// session lives from its creation, renewals included.
 	ImpersonationMax time.Duration
+	// AuthorizeRateLimit is AUTH_AUTHORIZE_RATE_LIMIT: the POST
+	// /v1/session/authorize calls one host session may make per minute. Zero
+	// or less selects config.DefaultAuthorizeRateLimit.
+	AuthorizeRateLimit int
+	// IssueHostCookies is true on an authorization host (AUTH_HOST_URL
+	// unset): a new host session there gets the host cookie when the host
+	// serves authorize for client apps. A client app never issues one.
+	IssueHostCookies bool
+	// CookieBasePath is USERS_COOKIE_PATH, the public base path of the host
+	// cookie's two paths.
+	CookieBasePath string
+	// HostOrigin is the host's own origin (the origin of GUI_BASE_URL), the
+	// Origin the host cookie's request checks accept when Sec-Fetch-Site is
+	// absent.
+	HostOrigin string
 }
 
 // SessionConfigFrom builds a SessionConfig from the loaded configuration.
@@ -87,6 +102,10 @@ func SessionConfigFrom(cfg *config.Config) SessionConfig {
 		ClientCredentialsTTL: cfg.Auth.ClientCredentialsTTL,
 		ImpersonationTTL:     cfg.Auth.ImpersonationTTL,
 		ImpersonationMax:     cfg.Auth.ImpersonationMax,
+		AuthorizeRateLimit:   cfg.Auth.AuthorizeRateLimit,
+		IssueHostCookies:     cfg.Auth.RemoteHost() == nil,
+		CookieBasePath:       cfg.Auth.CookiePath,
+		HostOrigin:           originOf(cfg.Server.GUIBaseURL),
 	}
 }
 
@@ -115,6 +134,10 @@ type TokenResponse struct {
 	Profile           *ProfileView  `json:"profile"`
 	SelectionRequired bool          `json:"selection_required"`
 	Profiles          []ProfileView `json:"profiles"`
+
+	// hostCookie is the host cookie a sign-in issued for its new host
+	// session (HostCookie); never serialized.
+	hostCookie *HostCookie
 }
 
 // SessionService owns interactive sessions: creation with factors, the
@@ -142,6 +165,9 @@ type SessionService struct {
 	newQ       func(pgx.Tx) usersdb.Querier
 	newCoreQ   func(pgx.Tx) coredb.Querier
 	now        func() time.Time
+	// authorizeLimit is the per-host-session limit of POST
+	// /v1/session/authorize (AllowAuthorize).
+	authorizeLimit *sessionLimiter
 }
 
 // NewSessionService constructs a SessionService. q and coreQ must be backed
@@ -159,9 +185,14 @@ func NewSessionService(
 	challenges *ChallengeService,
 	cfg SessionConfig,
 ) *SessionService {
+	limit := cfg.AuthorizeRateLimit
+	if limit <= 0 {
+		limit = config.DefaultAuthorizeRateLimit
+	}
 	return &SessionService{
 		pool: pool, q: q, coreQ: coreQ, az: az, obs: obs, signer: signer,
 		challenges: challenges, cfg: cfg, now: time.Now,
+		authorizeLimit: newSessionLimiter(limit, authorizeWindow, authorizeLimiterCapacity),
 	}
 }
 
@@ -237,7 +268,9 @@ type SessionRef struct {
 // now) with its factors, sets acr from mod_users.session_acr and amr from
 // the factor kinds, runs the landing chain, writes the `login` observation
 // as the section 10.1 acting profile, mints the tab's refresh lineage and
-// returns the token response. It does not commit.
+// returns the token response. A host session on a host serving authorize for
+// client apps also gets the host cookie (TokenResponse.HostCookie). It does
+// not commit.
 //
 // Errors: ProfileUnavailable("principal_disabled") for a disabled principal
 // and ProfileUnavailable("not_held") for a principal with no non-ended
@@ -286,7 +319,14 @@ func (s *SessionService) StartSessionInTx(ctx context.Context, tx pgx.Tx, in Sta
 	if err != nil {
 		return TokenResponse{}, err
 	}
-	return s.tokenResponse(sc, landed, views, &refresh.token)
+	resp, err := s.tokenResponse(sc, landed, views, &refresh.token)
+	if err != nil {
+		return TokenResponse{}, err
+	}
+	if resp.hostCookie, err = s.issueHostCookieInTx(ctx, q, sc); err != nil {
+		return TokenResponse{}, err
+	}
+	return resp, nil
 }
 
 // CreateSessionInTx creates a session with its factors and writes its
@@ -405,8 +445,10 @@ func sessionAudit(sess usersdb.Session) map[string]any {
 }
 
 // observeLogin writes the `login` `session` observation with the section
-// 10.1 AuthContext for an unauthenticated flow.
-func (s *SessionService) observeLogin(ctx context.Context, tx pgx.Tx, sess usersdb.Session, actingProfileID int64) error {
+// 10.1 AuthContext for an unauthenticated flow. extra entries, when given, are
+// added to the observed session payload (a delegated child names its parent
+// session there).
+func (s *SessionService) observeLogin(ctx context.Context, tx pgx.Tx, sess usersdb.Session, actingProfileID int64, extra ...map[string]any) error {
 	// WHY no system-actor marker: the login is the real principal's own new
 	// session. IMPLIES: the context is gated like that session; it is used for
 	// the login observation only.
@@ -417,7 +459,13 @@ func (s *SessionService) observeLogin(ctx context.Context, tx pgx.Tx, sess users
 		ACR:         sess.Acr,
 		AuthTime:    sess.AuthTime.Time,
 	})
-	return observeInTx(actCtx, s.obs, tx, opLogin, resourceSession, sess.PrincipalID, nil, sessionAudit(sess))
+	after := sessionAudit(sess)
+	for _, m := range extra {
+		for k, v := range m {
+			after[k] = v
+		}
+	}
+	return observeInTx(actCtx, s.obs, tx, opLogin, resourceSession, sess.PrincipalID, nil, after)
 }
 
 // fallbackActingProfileSQL picks the section 10.1 acting profile when no
@@ -484,9 +532,30 @@ func (s *SessionService) loadSessionContext(ctx context.Context, db usersdb.DBTX
 	return sc, nil
 }
 
-// live reports whether the session is unrevoked and unexpired.
+// live reports whether the session row itself is unrevoked and unexpired. It
+// does not look at a delegated child's parent; sessionLive does.
 func (s *SessionService) live(sess usersdb.Session) bool {
 	return sess.RevokedAt == nil && sess.ExpiresAt.Time.After(s.now())
+}
+
+// sessionLive reports whether the session is live as session_liveness judges
+// it: unrevoked and unexpired, and, for a delegated child, under a parent that
+// is itself unrevoked and unexpired (a child with a dead parent is dead).
+func (s *SessionService) sessionLive(ctx context.Context, q usersdb.Querier, sess usersdb.Session) (bool, error) {
+	if !s.live(sess) {
+		return false, nil
+	}
+	if !sess.ParentSessionID.Valid {
+		return true, nil
+	}
+	parent, err := q.GetSessionByID(ctx, sess.ParentSessionID.Int64)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("sessions: load parent session: %w", err)
+	}
+	return s.live(parent), nil
 }
 
 // gateFor returns the invite-only app gate for the session, or nil when the
@@ -716,8 +785,8 @@ func (s *SessionService) issueAccessToken(sc sessionContext, profileUUID uuid.UU
 // ---------------------------------------------------------------------------
 
 // revokeSessionInTx revokes one session with reason, stops its refresh
-// lineages, ends its impersonation children (parent_revoked), and writes a
-// `revoke` `session` observation for each session it ended. ctx must carry an
+// lineages, ends its impersonation and delegated children (parent_revoked),
+// and writes a `revoke` `session` observation for each session it ended. ctx must carry an
 // AuthContext with an acting profile. An already revoked session is a no-op.
 func (s *SessionService) revokeSessionInTx(ctx context.Context, tx pgx.Tx, q usersdb.Querier, sessionID int64, reason string) error {
 	revoked, err := q.RevokeSession(ctx, usersdb.RevokeSessionParams{
@@ -733,8 +802,10 @@ func (s *SessionService) revokeSessionInTx(ctx context.Context, tx pgx.Tx, q use
 }
 
 // afterRevoke finishes revoking sessions already marked revoked: their
-// refresh tokens stop rotating, their impersonation children end, and each
-// ended session is observed. When ctx carries no acting profile (only the
+// refresh tokens stop rotating, their impersonation children and their
+// delegated children end (parent_revoked), and each ended session is observed.
+// It is the revocation cascade every revoke path runs; revoking a delegated
+// child never touches its parent. When ctx carries no acting profile (only the
 // refresh-reuse path of a principal without any non-ended profile), the
 // revocation still happens and is logged instead of observed, because an
 // observation without an actor would fail and roll the revocation back.
@@ -765,6 +836,17 @@ func (s *SessionService) afterRevoke(ctx context.Context, tx pgx.Tx, q usersdb.Q
 			return fmt.Errorf("sessions: end impersonations: %w", err)
 		}
 		revoked = append(revoked, children...)
+		if sess.ParentSessionID.Valid {
+			continue // delegated children do not nest (MF101)
+		}
+		delegated, err := q.RevokeDelegatedChildren(ctx, usersdb.RevokeDelegatedChildrenParams{
+			ParentSessionID: pgtype.Int8{Int64: sess.ID, Valid: true},
+			RevokeReason:    pgtype.Text{String: SessionRevokeParentRevoked, Valid: true},
+		})
+		if err != nil {
+			return fmt.Errorf("sessions: end delegated sessions: %w", err)
+		}
+		revoked = append(revoked, delegated...)
 	}
 	return nil
 }

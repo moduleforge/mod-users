@@ -82,6 +82,10 @@ function mockApi(routes: Record<string, Route>): Call[] {
   const calls: Call[] = [];
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const path = String(url).replace('http://localhost:8080', '');
+    // Discovery is not under test here: an unscripted lookup answers local.
+    if (path === '/v1/auth/host' && !routes['GET /v1/auth/host']) {
+      return jsonResponse({ mode: 'local' });
+    }
     const headers = (init.headers ?? {}) as Record<string, string>;
     const call: Call = {
       method: init.method ?? 'GET',

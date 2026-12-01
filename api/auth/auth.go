@@ -76,6 +76,14 @@ func NewRequireAuth(a *Authenticator) func(http.Handler) http.Handler {
 	return inner.NewRequireAuth(a)
 }
 
+// NewRequireSessionAuth is NewRequireAuth for the session routes
+// (/v1/session): on an authorization host it also accepts a bearer carrying a
+// registered client app's audience, which acts only on its own session. Every
+// other route refuses such a token.
+func NewRequireSessionAuth(a *Authenticator) func(http.Handler) http.Handler {
+	return inner.NewRequireSessionAuth(a)
+}
+
 // NewResolveOrAnonymous returns opt-in middleware that behaves like
 // NewRequireAuth except that a request with no Authorization header at all
 // proceeds as the shared anonymous system actor (AuthContext with Anonymous
@@ -96,9 +104,11 @@ func NewRequireVerifiedEmail() func(http.Handler) http.Handler {
 }
 
 // RequireOIDCConfirmed returns middleware that gates all routes behind the
-// OIDC boot-state check.
-func RequireOIDCConfirmed(statusFn func() config.BootState) func(http.Handler) http.Handler {
-	return inner.RequireOIDCConfirmed(statusFn)
+// OIDC boot-state check. remote is the deployment's authorization host
+// (config.AuthConfig.RemoteHost): a non-nil remote makes the middleware pass
+// every request through, because a client app has no local OIDC onboarding.
+func RequireOIDCConfirmed(statusFn func() config.BootState, remote *config.RemoteHost) func(http.Handler) http.Handler {
+	return inner.RequireOIDCConfirmed(statusFn, remote)
 }
 
 // AnonymousActor holds the ids of mod-core's seeded anonymous system actor

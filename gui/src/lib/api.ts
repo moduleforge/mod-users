@@ -21,6 +21,8 @@ import {
   clearStoredSession,
   clearStoredToken,
   getApiBaseUrl,
+  getAuthHostUrl,
+  getDiscoveredAuthHost,
   getStoredPendingSelection,
   getStoredImpersonating,
   getStoredProfileUuid,
@@ -36,6 +38,7 @@ import {
   tokenActClaim,
 } from './config';
 import { beginHandoff } from './handoff';
+import { startRemoteSignIn } from './remote-sign-in';
 
 export type { ApiError, ApiErrorResponse, FieldErrorData };
 export { ApiRequestError };
@@ -223,6 +226,17 @@ export interface RequestOptions extends RequestInit {
    * `credentials: 'omit'`. Only the OIDC authorize-URL start calls set it.
    */
   allowStateCookie?: boolean;
+  /**
+   * Internal: send this one request with `credentials: 'same-origin'` so the
+   * browser stores and returns the host session cookie (`mf_host_session`) of
+   * the host's own GUI, which is served from the same origin as the host API.
+   * Set only by the host GUI's own auth calls (login, register, email-code
+   * verify, anonymous, bootstrap, handoff, authorize and logout). Every other request is
+   * `credentials: 'omit'`. The option sends nothing cross-origin and nothing to
+   * a remote host: a request routed to `authHostUrl`, or to a URL whose origin
+   * is not the page's, stays `'omit'`.
+   */
+  sameOriginCredentials?: boolean;
 }
 
 // ─── Token response, session and profile types ───────────────────────────────
@@ -384,6 +398,48 @@ export interface RefreshTokenRequest {
 export interface AuthorizeURL {
   authorize_url: string;
 }
+
+/**
+ * The body of `POST /v1/session/authorize`, sent by the host GUI: delegates the
+ * host session to the client app `client_id`, bound to the client tab's PKCE
+ * challenge.
+ */
+export interface AuthorizeRequest {
+  /** The client app's slug (`client_id` of the authorize page URL). */
+  client_id: string;
+  /** The client tab's unpadded base64url SHA-256 challenge. */
+  code_challenge: string;
+  code_challenge_method: 'S256';
+  /** The client tab's opaque anti-forgery value, echoed in the redirect fragment. */
+  state: string;
+  /** Which registered origin of the client app receives the code, when it has several. */
+  redirect_origin?: string;
+  /**
+   * The host cookie path's confirmation. A call that resolves the host session
+   * from the cookie answers `AuthorizeConfirmation` until it carries `true`.
+   * Ignored when the call carries a bearer.
+   */
+  confirm?: boolean;
+}
+
+/** The authorize answer that carries the one-time code. */
+export interface AuthorizeRedirect {
+  /** `<registered client origin>/auth/callback#code=..&state=..`; navigate the tab to it. */
+  redirect_url: string;
+}
+
+/**
+ * The cookie path's first authorize answer: every check passed, no code was
+ * issued, and the user is asked to continue as `account` to `client_app`
+ * before the same request is re-posted with `confirm: true`.
+ */
+export interface AuthorizeConfirmation {
+  confirmation_required: true;
+  account: { email: string | null; profile: ProfileView | null };
+  client_app: { client_id: string; name: string };
+}
+
+export type AuthorizeResponse = AuthorizeRedirect | AuthorizeConfirmation;
 
 export interface StartImpersonationRequest {
   profile_uuid: string;
@@ -688,6 +744,12 @@ export type SessionEvent =
    * call does, through the refresh grant).
    */
   | { type: 'impersonation_ended' }
+  /**
+   * A client app's session ended and the remote sign-in that should follow
+   * automatically could not start (a suspected loop, or no Web Crypto). The
+   * tab stays signed out; a user-initiated `signIn()` can still run.
+   */
+  | { type: 'sign_in_failed'; error: ApiRequestError }
   /** A call answered `401 users.profile_unavailable`. */
   | {
       type: 'profile_unavailable';
@@ -779,7 +841,31 @@ export function commitTokenResponse(response: TokenResponse): void {
 function endTabSession(reason: SignOutReason): void {
   clearStoredSession();
   emitSessionEvent({ type: 'signed_out', reason });
-  handleUnauthenticated();
+  const host = getDiscoveredAuthHost();
+  // A client app has no local login route: unless a custom handler is set,
+  // the host signs the user in again (see `handleUnauthenticated`).
+  handleUnauthenticated(
+    host?.mode === 'remote'
+      ? (returnPath) => {
+          startRemoteSignIn(host, { returnPath, automatic: true }).catch(
+            (err: unknown) => {
+              console.error('[api] could not start the remote sign-in', err);
+              emitSessionEvent({
+                type: 'sign_in_failed',
+                error:
+                  err instanceof ApiRequestError
+                    ? err
+                    : new ApiRequestError(
+                        'users.sign_in_unavailable',
+                        'Could not start sign-in in this browser.',
+                        0,
+                      ),
+              });
+            },
+          );
+        }
+      : undefined,
+  );
 }
 
 // ─── Refresh lineage ─────────────────────────────────────────────────────────
@@ -980,6 +1066,30 @@ function toRequestError(
   return new ApiRequestError(code, message, status, details);
 }
 
+/**
+ * True for the calls a client app sends to the authorization host in remote
+ * mode: the refresh grant, the handoff redemption and every `/v1/session` call
+ * (current session, switch, fork, step-up, logout). `POST /v1/session/authorize`
+ * is the host GUI's own call on its own API and is never routed away. Business
+ * and `/v1/me` calls always stay on the app's API.
+ */
+function isHostRoutedPath(path: string): boolean {
+  const route = path.split('?')[0]!;
+  if (route === '/v1/auth/token' || route === '/v1/auth/handoff') return true;
+  if (route === '/v1/session/authorize') return false;
+  return route === '/v1/session' || route.startsWith('/v1/session/');
+}
+
+/** Whether `url` points at the page's own origin; a relative URL always does. */
+function isPageOrigin(url: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URL(url, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 async function execute<T>(
   resolveBaseUrl: () => string,
   path: string,
@@ -992,6 +1102,7 @@ async function execute<T>(
     accessToken: explicitToken,
     profileUuid,
     allowStateCookie = false,
+    sameOriginCredentials = false,
     ...fetchOptions
   } = options;
   // An explicit token (the fork call) stands in for the tab's own.
@@ -1012,16 +1123,29 @@ async function execute<T>(
     headers['Authorization'] = `Bearer ${sentToken}`;
   }
 
+  // In remote mode the host's session calls go to the host's API; everything
+  // else, and every call in local mode, goes to the client's own base URL.
+  const hostUrl = getAuthHostUrl();
+  const toHost = hostUrl !== null && isHostRoutedPath(path);
+  const url = `${toHost ? hostUrl : resolveBaseUrl()}${path}`;
+
+  let credentials: RequestCredentials = 'omit';
+  if (allowStateCookie) credentials = 'include';
+  else if (sameOriginCredentials && !toHost && isPageOrigin(url)) {
+    credentials = 'same-origin';
+  }
+
   let response: Response;
   try {
-    // `credentials` is applied after the caller's init so nothing but the
-    // explicit `allowStateCookie` flag can switch ambient cookies back on:
-    // the token travels only as `Authorization: Bearer`. The flag exists for
-    // the two OIDC authorize-URL start calls (see `startRedirectFlow`).
-    response = await fetch(`${resolveBaseUrl()}${path}`, {
+    // `credentials` is applied after the caller's init so nothing but the two
+    // explicit flags can switch ambient cookies back on: the token travels only
+    // as `Authorization: Bearer`. `allowStateCookie` exists for the two OIDC
+    // authorize-URL start calls (see `startRedirectFlow`);
+    // `sameOriginCredentials` for the host GUI's own auth calls.
+    response = await fetch(url, {
       ...fetchOptions,
       headers,
-      credentials: allowStateCookie ? 'include' : 'omit',
+      credentials,
     });
   } catch (err) {
     // Network error — API is unreachable.
@@ -1210,7 +1334,11 @@ const seg = (value: string): string => encodeURIComponent(value);
  * Creates a bound users-module API client.
  *
  * Every request sends `Authorization: Bearer <this tab's access token>` and
- * `credentials: 'omit'`. A 401 that is not a revocation triggers one shared
+ * `credentials: 'omit'`, except the host GUI's own auth calls (login, register,
+ * email-code verify, anonymous, bootstrap, handoff, authorize, logout), which send
+ * `credentials: 'same-origin'` to the page's own origin so the host session
+ * cookie is stored and returned. In remote mode (see `discoverAuthHost`) the
+ * refresh grant, handoff and `/v1/session` calls go to the authorization host. A 401 that is not a revocation triggers one shared
  * refresh and a single replay; a `409 users.step_up_required` consults the
  * handler registered with `setStepUpHandler` and replays once. Methods that
  * return a `TokenResponse` also commit it to this tab's storage.
@@ -1255,6 +1383,17 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
     path: string,
     returnPath: string | undefined,
   ): Promise<AuthorizeURL> {
+    if (getAuthHostUrl() !== null) {
+      // The start routes read and write the state cookie of the API that serves
+      // them, and a client app mounts neither: there is no host to run them.
+      return Promise.reject(
+        new ApiRequestError(
+          'users.oidc_unsupported_remote',
+          'OIDC linking and step-up are not available in an app that signs in through an authorization host. Do this at the host.',
+          0,
+        ),
+      );
+    }
     let target = path;
     if (returnPath !== undefined) {
       if (!isSafeReturnPath(returnPath)) {
@@ -1285,6 +1424,7 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
           ...jsonBody(data),
           // A 401 here is never an expired session.
           skipAuthRedirect: true,
+          sameOriginCredentials: true,
         }),
 
       /**
@@ -1296,6 +1436,7 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
           ...jsonBody({ email, password, ...options }),
           // 401 here means wrong email or password, not an expired session.
           skipAuthRedirect: true,
+          sameOriginCredentials: true,
           profileUuid: options.profile_uuid,
         }),
 
@@ -1304,6 +1445,7 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
         tokenRequest<AnonymousTokenResponse>('/v1/auth/anonymous', {
           ...jsonBody(data),
           skipAuthRedirect: true,
+          sameOriginCredentials: true,
         }),
 
       forgotPassword: (data: ForgotPasswordRequest) =>
@@ -1333,6 +1475,7 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
           ...jsonBody(data),
           // 401 here means a wrong, expired, or unknown-user code.
           skipAuthRedirect: true,
+          sameOriginCredentials: true,
           profileUuid: data.profile_uuid,
         }),
 
@@ -1383,11 +1526,16 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
        * code, with the verifier behind the challenge this tab sent at OIDC
        * start, for a token response. Prefer the auth context's
        * `completeHandoff`, which supplies and clears the stored verifier.
+       * A host GUI handoff on the page's own origin sends
+       * `credentials: 'same-origin'` so the browser stores the
+       * `mf_host_session` cookie set on the response; a handoff routed to a
+       * remote host stays `'omit'`.
        */
       handoff: (code: string, verifier: string) =>
         tokenRequest('/v1/auth/handoff', {
           ...jsonBody({ code, verifier }),
           skipAuthRedirect: true,
+          sameOriginCredentials: true,
         }),
 
       /** `GET /v1/auth/providers` — never throws; see {@link fetchProviders}. */
@@ -1499,6 +1647,27 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
           // An already-dead session is a successful logout, not a failure to
           // redirect on.
           skipAuthRedirect: true,
+          // The host's own GUI carries its host cookie so the logout can end
+          // (and clear) a session whose tab holds no token. In remote mode the
+          // call goes to the host with the app's child token alone.
+          sameOriginCredentials: true,
+        }),
+
+      /**
+       * `POST /v1/session/authorize` — the host GUI's delegation of the host
+       * session to a client app (see {@link AuthorizeRequest}). Sent to the
+       * host's own API with the tab's bearer when it holds one, else with the
+       * host cookie alone. Answers the redirect URL carrying the one-time code,
+       * or, on the cookie path without `confirm: true`, an
+       * `AuthorizeConfirmation` the host GUI shows before re-posting. A `401`
+       * means no live host session: the caller shows the login form, so no
+       * refresh or sign-out runs here.
+       */
+      authorize: (data: AuthorizeRequest) =>
+        request<AuthorizeResponse>('/v1/session/authorize', {
+          ...jsonBody(data),
+          skipAuthRedirect: true,
+          sameOriginCredentials: true,
         }),
     },
 
@@ -1667,6 +1836,7 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
           headers: { 'X-Setup-Token': setupToken },
           // 401 here is a wrong setup token, not an expired session.
           skipAuthRedirect: true,
+          sameOriginCredentials: true,
         }),
     },
 

@@ -154,17 +154,24 @@ func NewOAuth(ctx context.Context, cfg *config.Config) (*OAuth, error) {
 
 	envOptOut := parseBoolEnv(os.Getenv("NO_OIDC_ACCOUNTS"))
 
-	// State signer is unconditionally required — without it we can't sign
-	// the state cookie for any flow, including a future /start once a
-	// provider is toggled on via onboarding.
+	// State signer is required — without it we can't sign the state cookie
+	// for any flow, including a future /start once a provider is toggled on
+	// via onboarding. A verify-only deployment (a client app that mounts no
+	// OIDC route and holds no signing key) has no key to derive it from and
+	// runs without one: StartAuth and Exchange then refuse.
+	var signer *StateSigner
 	stateKey, err := OAuthStateKey(cfg.LocalAuth)
-	if err != nil {
+	switch {
+	case err == nil:
+		signer, err = NewStateSigner(stateKey)
+		if err != nil {
+			return nil, err
+		}
+	case cfg.LocalAuth.VerifyOnly:
+		// signer stays nil.
+	default:
 		// The resolver's errors never carry key material.
 		return nil, fmt.Errorf("oauth: no key available to sign state tokens: %w", err)
-	}
-	signer, err := NewStateSigner(stateKey)
-	if err != nil {
-		return nil, err
 	}
 
 	// When providers are configured we must know where to receive callbacks
@@ -465,6 +472,9 @@ func (o *OAuth) authorize(providerID, returnPath string, payload StatePayload) (
 	payload.ReturnPath = returnPath
 	payload.Nonce = nonce
 	payload.Expires = time.Now().Add(stateTTL).Unix()
+	if o.StateSigner == nil {
+		return "", "", errors.New("oauth: no state signer configured")
+	}
 	token, err := o.StateSigner.Sign(payload)
 	if err != nil {
 		return "", "", err
@@ -520,6 +530,9 @@ func (o *OAuth) Exchange(ctx context.Context, providerID, code, rawState, cookie
 		return empty, emptyPayload, fmt.Errorf("state cookie mismatch: %w", ErrStateValidation)
 	}
 
+	if o.StateSigner == nil {
+		return empty, emptyPayload, fmt.Errorf("no state signer configured: %w", ErrStateValidation)
+	}
 	payload, err := o.StateSigner.Verify(rawState)
 	if err != nil {
 		return empty, emptyPayload, fmt.Errorf("verify state (%v): %w", err, ErrStateValidation)

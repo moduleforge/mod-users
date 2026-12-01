@@ -2,7 +2,9 @@
 // registration, password, email-code and guest sign-in, password reset, the
 // token endpoint (refresh and client credentials), the OIDC handoff exchange
 // and the provider list. Every sign-in answers with the token response of
-// service.TokenResponse; no handler reads or sets an authentication cookie.
+// service.TokenResponse. A sign-in that creates a new host session on a host
+// serving authorize for client apps also sets the host cookie
+// (TokenResponse.HostCookie); no handler here reads it.
 package auth
 
 import (
@@ -21,6 +23,7 @@ import (
 	"github.com/moduleforge/core-api/apiresp"
 	coredb "github.com/moduleforge/core-model/db"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 	usersdb "github.com/moduleforge/mod-users/model/db"
 )
@@ -43,6 +46,10 @@ type Handler struct {
 	oauth      *localauth.OAuth
 	sender     Sender
 	guiBase    string
+	// remote is the authorization host this deployment delegates sign-in to,
+	// nil when the deployment is its own host. A client app mounts only the
+	// discovery route (see RegisterRoutes).
+	remote *config.RemoteHost
 
 	// Bound on detached email work (codes, reset links); see dispatch. The
 	// zero value selects the default concurrency.
@@ -55,7 +62,9 @@ type Handler struct {
 // connection pool and its queriers over it; the services are the phase-6
 // identity services. oauth lists the enabled OIDC providers for GET
 // /providers and may be nil (no providers). sender delivers password-reset
-// links; guiBase is the GUI origin those links point to.
+// links; guiBase is the GUI origin those links point to. remote is the
+// deployment's authorization host (config.AuthConfig.RemoteHost), nil when the
+// deployment is its own host.
 func New(
 	pool *pgxpool.Pool,
 	q usersdb.Querier,
@@ -67,11 +76,12 @@ func New(
 	oauth *localauth.OAuth,
 	sender Sender,
 	guiBase string,
+	remote *config.RemoteHost,
 ) *Handler {
 	return &Handler{
 		pool: pool, q: q, coreQ: coreQ, users: users, creds: creds,
 		challenges: challenges, sessions: sessions, oauth: oauth,
-		sender: sender, guiBase: guiBase,
+		sender: sender, guiBase: guiBase, remote: remote,
 	}
 }
 

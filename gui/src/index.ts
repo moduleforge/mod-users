@@ -41,6 +41,10 @@ export type {
   ResetPasswordRequest,
   RefreshTokenRequest,
   AuthorizeURL,
+  AuthorizeRequest,
+  AuthorizeRedirect,
+  AuthorizeConfirmation,
+  AuthorizeResponse,
   StartImpersonationRequest,
   UserView,
   UpdateMeRequest,
@@ -72,12 +76,26 @@ export {
   configureUsersApi,
   resetUsersApiConfig,
   getApiBaseUrl,
+  getAuthHostUrl,
   getStoredToken,
   clearStoredToken,
   getTokenStorageKey,
   USERS_TOKEN_KEY,
 } from './lib/config';
-export type { UsersApiConfig, UnauthenticatedContext } from './lib/config';
+export type {
+  UsersApiConfig,
+  UnauthenticatedContext,
+  AuthHostInfo,
+} from './lib/config';
+
+// ─── Authorization host: discovery and remote sign-in ────────────────────────
+export { discoverAuthHost } from './lib/auth-host';
+export {
+  signIn,
+  AUTOMATIC_SIGN_IN_WINDOW_MS,
+  SIGN_IN_LOOP_CODE,
+} from './lib/remote-sign-in';
+export type { SignInOptions, SignInResult } from './lib/remote-sign-in';
 
 // ─── Auth context ─────────────────────────────────────────────────────────────
 export {
@@ -175,6 +193,10 @@ export { OidcSetupGate } from './components/oidc-setup-gate';
 export type { OidcSetupGateProps } from './components/oidc-setup-gate';
 export { BootstrapPage } from './components/bootstrap-page';
 export type { BootstrapPageProps } from './components/bootstrap-page';
+export { AuthorizePage } from './components/authorize-page';
+export type { AuthorizePageProps } from './components/authorize-page';
+export { AuthCallbackPage } from './components/auth-callback-page';
+export type { AuthCallbackPageProps } from './components/auth-callback-page';
 
 // ─── Account self-service panels ──────────────────────────────────────────────
 export { StepUpDialog } from './components/step-up-dialog';
@@ -191,6 +213,9 @@ export type { GuestUpgradeFormProps } from './components/guest-upgrade-form';
 // ─── Standard frontend routes ─────────────────────────────────────────────────
 export { USERS_GUI_ROUTES } from './lib/routes';
 export type { UsersGuiRoutes } from './lib/routes';
+export { usersGuiPages } from './lib/pages';
+export type { UsersGuiPage, UsersGuiPageKind } from './lib/pages';
+export type { AuthorizeQuery } from './lib/authorize-request';
 
 // ─── UI primitives ────────────────────────────────────────────────────────────
 export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from './components/ui/dialog';

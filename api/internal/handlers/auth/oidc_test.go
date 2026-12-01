@@ -61,7 +61,7 @@ func newTestHandler(t *testing.T, registry config.ProviderRegistry) *OIDCHandler
 // for GET /providers.
 func newProvidersHandler(t *testing.T, registry config.ProviderRegistry) *Handler {
 	t.Helper()
-	return New(nil, nil, nil, nil, nil, nil, nil, newTestOAuth(t, registry), nil, "http://gui.test")
+	return New(nil, nil, nil, nil, nil, nil, nil, newTestOAuth(t, registry), nil, "http://gui.test", nil)
 }
 
 func TestListProviders(t *testing.T) {

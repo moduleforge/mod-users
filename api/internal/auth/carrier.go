@@ -407,16 +407,28 @@ func rawTokenTyp(rawToken string) (typ string, ok bool) {
 	return typ, true
 }
 
-// audiencePolicy is the bearer-token audience rule: AUTH_ACCEPTED_AUDIENCES
-// when set; otherwise AUTH_DEFAULT_AUDIENCE plus the slug of any registered
-// app.
+// audiencePolicy is the bearer-token audience rule.
+//
+// On an authorization host (local host mode) the host's own audiences are
+// AUTH_ACCEPTED_AUDIENCES when set, otherwise AUTH_DEFAULT_AUDIENCE plus the
+// slug of any registered, unarchived app. A token carrying the audience of a
+// registered client app (an app with a row in mod_users.app_client_origins)
+// is refused on every route except the session routes, whatever
+// AUTH_ACCEPTED_AUDIENCES holds; on the session routes such a token is
+// accepted in addition to the host's own audiences.
+//
+// On a client app (remote host mode) the rule is the app's own pinned
+// audience only (AUTH_ACCEPTED_AUDIENCES, which configuration holds to the
+// app's own slug), decided offline: the app's own slug is a registered client
+// app at the host, and the client-app registry plays no part in the decision.
 type audiencePolicy struct {
 	defaultAudience string
 	accepted        map[string]struct{}
+	remote          bool
 }
 
 func newAudiencePolicy(cfg config.AuthConfig) audiencePolicy {
-	p := audiencePolicy{defaultAudience: cfg.DefaultAudience}
+	p := audiencePolicy{defaultAudience: cfg.DefaultAudience, remote: cfg.RemoteHost() != nil}
 	if len(cfg.AcceptedAudiences) > 0 {
 		p.accepted = make(map[string]struct{}, len(cfg.AcceptedAudiences))
 		for _, a := range cfg.AcceptedAudiences {
@@ -426,28 +438,88 @@ func newAudiencePolicy(cfg config.AuthConfig) audiencePolicy {
 	return p
 }
 
-// check applies the policy to a token's audiences. ok reports an offline
-// decision; when ok is false and appSlugs is non-empty, the token is
-// acceptable only if one of appSlugs is a registered app's slug, which the
-// caller checks in the database. ok false with no appSlugs is a rejection.
-func (p audiencePolicy) check(aud []string) (ok bool, appSlugs []string) {
-	if p.accepted != nil {
-		for _, a := range aud {
-			if _, hit := p.accepted[a]; hit {
-				return true, nil
-			}
-		}
-		return false, nil
-	}
-	for _, a := range aud {
-		if a != "" && a == p.defaultAudience {
-			return true, nil
-		}
+// audienceFacts are the database facts about a token's audience values that
+// the host's audience decision needs, read in the liveness round trip.
+type audienceFacts struct {
+	// Registered: some value is the slug of a registered, unarchived app.
+	Registered bool
+	// Client: some value is the slug of an app with a registered client
+	// origin, archived or not.
+	Client bool
+	// LiveClient: some value is the slug of an unarchived app with a
+	// registered client origin.
+	LiveClient bool
+}
+
+// audienceDecision is the outcome of the audience policy for one token.
+type audienceDecision struct {
+	// Accepted reports that the token's audience is acceptable on the route.
+	Accepted bool
+	// Client reports that the token carries a registered client app's
+	// audience.
+	Client bool
+}
+
+// lookup applies the offline part of the policy. reject reports a refusal
+// that needs no database; otherwise slugs are the audience values whose
+// facts decide must be given (nil when the decision needs none: remote mode).
+// sessionRoute is true on the session routes, the only routes that accept a
+// client audience.
+func (p audiencePolicy) lookup(aud []string, sessionRoute bool) (reject bool, slugs []string) {
+	if p.remote {
+		return !p.anyAccepted(aud), nil
 	}
 	for _, a := range aud {
 		if a != "" {
-			appSlugs = append(appSlugs, a)
+			slugs = append(slugs, a)
 		}
 	}
-	return false, appSlugs
+	if len(slugs) == 0 {
+		return true, nil
+	}
+	if p.accepted != nil && !sessionRoute && !p.anyAccepted(aud) {
+		// Outside the session routes only the pinned list is acceptable.
+		return true, nil
+	}
+	return false, slugs
+}
+
+// decide applies the policy to a token's audiences with the database facts
+// lookup asked for (zero facts in remote mode).
+func (p audiencePolicy) decide(aud []string, f audienceFacts, sessionRoute bool) audienceDecision {
+	if p.remote {
+		return audienceDecision{Accepted: p.anyAccepted(aud)}
+	}
+	var host bool
+	if p.accepted != nil {
+		host = p.anyAccepted(aud)
+	} else {
+		for _, a := range aud {
+			if a != "" && a == p.defaultAudience {
+				host = true
+			}
+		}
+		host = host || f.Registered
+	}
+	d := audienceDecision{Client: f.Client}
+	switch {
+	case f.Client && !sessionRoute:
+		// A client audience is refused outside the session routes, even
+		// when it is also one of the host's own audiences.
+		d.Accepted = false
+	case sessionRoute:
+		d.Accepted = host || f.LiveClient
+	default:
+		d.Accepted = host
+	}
+	return d
+}
+
+func (p audiencePolicy) anyAccepted(aud []string) bool {
+	for _, a := range aud {
+		if _, hit := p.accepted[a]; hit {
+			return true
+		}
+	}
+	return false
 }

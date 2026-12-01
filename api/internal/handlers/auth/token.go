@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/moduleforge/core-api/apiresp"
+	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -110,12 +111,15 @@ type handoffRequest struct {
 	Verifier string `json:"verifier"`
 }
 
-// Handoff handles POST /v1/auth/handoff: it exchanges the one-time
-// login_handoff code an OIDC callback redirect carried (#handoff=<code>) for
-// the token response, once. The request must carry the verifier whose challenge
-// the browser sent to /start; a missing verifier is 400, and a spent, expired or
-// unknown code or a wrong verifier is 401 users.invalid_credentials (a wrong
-// verifier does not spend the code).
+// Handoff handles POST /v1/auth/handoff: it exchanges a one-time
+// login_handoff code for the token response, once. The code comes from an OIDC
+// callback redirect (#handoff=<code>, a host session) or from POST
+// /v1/session/authorize (#code=<code>, a delegated child session of a client
+// app). The request must carry the verifier whose challenge the browser
+// committed to; a missing verifier is 400 and leaves the code alone, and a
+// spent, expired or unknown code or a wrong verifier is 401
+// users.invalid_credentials (a wrong verifier spends the code: one verifier
+// attempt per code).
 func (h *Handler) Handoff(w http.ResponseWriter, r *http.Request) {
 	var req handoffRequest
 	if !server.Decode(w, r, &req) {
@@ -130,5 +134,6 @@ func (h *Handler) Handoff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	localauth.SetIssuedHostCookie(w, r, resp.HostCookie())
 	apiresp.WriteJSON(w, http.StatusOK, resp)
 }
