@@ -81,6 +81,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: Consumers need mfgen regeneration to pick up requireSessionAuth and clientOriginLookup hook; not run through mfgen against a consuming app; a pin or parity task should verify.
+    - title: Findings 0DuF and br9j (request checks on aut
+      id: mnBk
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: Findings 0DuF and br9j (request checks on authorize bearer path) not implemented in task 003; they belong to task 004.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
