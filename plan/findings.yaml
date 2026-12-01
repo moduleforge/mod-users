@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: api.auth.handoff (POST /v1/auth/handoff) doe…
-      id: cEE1
-      date: "2026-12-01"
-      tags:
-        - type:security
-        - plan/phase:users-gui-host-client
-        - priority:high
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: gui/src/lib/api.ts
-        lines: 1525-1535
-        severity: major
-        confidence: high
-        concerns: security
-        description:
-          api.auth.handoff (POST /v1/auth/handoff) does not set sameOriginCredentials, so it is sent with credentials 'omit' in every mode. The contract (docs/architecture/sessions-and-tokens.md, host cookie section) says an OIDC sign-in gets its mf_host_session cookie from the handoff exchange, and the server issues it there (api/internal/service/session_flows.go ExchangeHandoff -> issueHostCookieOnceInTx, only when the request passes the same-origin JSON request checks). On the host's own GUI (local mode, same origin) the browser discards that Set-Cookie when credentials is 'omit', so OIDC sign-ins at the host never get the host cookie. That silently breaks the durable single sign-on the cookie exists for, and the plan requirement that host-GUI auth calls use same-origin credentials. In remote (client app) mode the call is routed cross-origin to the host and must stay 'omit', which execute() already guarantees via the !toHost && isPageOrigin(url) guard, so adding the flag is safe. Not an exploitable weakness (fail-closed), but a contract gap in the host auth flow.
-        recommendation:
-          Add sameOriginCredentials: true to the handoff tokenRequest options. execute() already keeps 'omit' for a host-routed or cross-origin URL, so remote mode is unaffected. Add a test that a local-mode handoff sends credentials 'same-origin' and a remote-mode handoff sends 'omit'.
     - title: docs/architecture/sessions-and-tokens.md (Th…
       id: 4S0Z
       date: "2026-12-01"
@@ -935,4 +916,9 @@ closed:
       title: auth.handoff does not set sameOriginCredenti…
       disposition: dismissed
       reason: 'Already fixed by merge c43338e3: gui/src/lib/api.ts:1538 sets sameOriginCredentials: true on auth.handoff; the RequestOptions (api.ts:234) and createUsersClient (api.ts:1338) comments name handoff among the same-origin calls; api-host.test.ts:227 moves auth.handoff to SAME_ORIGIN and :252 keeps the remote-mode omit assertion.'
+      date: "2026-12-01"
+    - id: cEE1
+      title: api.auth.handoff (POST /v1/auth/handoff) doe…
+      disposition: dismissed
+      reason: 'Already fixed, with plain evidence, by merge c43338e3: gui/src/lib/api.ts:1534-1539 auth.handoff passes sameOriginCredentials: true; the execute() guard is unchanged so a host-routed or cross-origin handoff stays omit, asserted by api-host.test.ts:252 ("remote mode: a handoff routed to the host omits credentials"); local mode is in the SAME_ORIGIN list at api-host.test.ts:227. Security classification kept.'
       date: "2026-12-01"
