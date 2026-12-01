@@ -66,7 +66,7 @@ phases:
                 - fca9ffb325d5a1a6935bc47cac1bb4c9df880c86
                 - 93600d7a9524e1d238b1db754bde0e014dfdca77
                 - 44575897d9ea5a5b4b48d5f2678f8dcf68d3713b
-            merge: null
+            merge: e229b407189b3fe447966fe6fe2c64a05ec14227
         - number: 3
           slug: audience-gates-and-dynamic-cors
           title: Audience Gates, Client-Credentials Gate And Dynamic CORS
