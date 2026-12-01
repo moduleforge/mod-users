@@ -199,11 +199,13 @@ phases:
           slug: verify-pin-readiness
           title: Verify Release And Pin Readiness
           path: phase-07-pin-readiness/001-verify-pin-readiness.md
-          done: false
+          done: true
           tier: sonnet-med
+          digest: Verification only. Build, test, lint and the three integration suites pass, and the pins show drift only. The consumer notes already carry the required grants and regeneration guidance, so no doc change was needed. The consumer smoke build was not run.
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-07-001
+            commit:
+                - bae71b42
             merge: null
     - number: 8
       slug: remediation-01
