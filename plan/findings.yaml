@@ -203,9 +203,16 @@ items:
         confidence: medium
         concerns: security
         description:
-          ExchangeHandoff (api/internal/service/session_flows.go:352-425) commits the consumption only on a verifier mismatch. When the verifier is correct but a later check fails (ErrAppLoginNotGranted, or ErrSessionRevoked for a dead parent), the transaction rolls back (session_service.go:222), so the code stays redeemable for the rest of its 60 s lifetime. If the grant is restored within that window, the same code redeems successfully. The docs describe the code as "single use" with consumption in one transaction, and the matrix case for grant removal does not check whether the code survives the refusal. The impact is small because redemption still needs the PKCE verifier and a live parent, but the behavior differs from the single-use wording and no test pins it.
+          ExchangeHandoff (api/internal/service/session_flows.go:352-425) commits the consumption only on a verifier mismatch. When the verifier is correct but a later check fails (ErrAppLoginNotGranted, or ErrSessionRevoked for a dead parent), the transaction rolls back (session_service.go:222), so the code stays redeemable for the rest of its 60 s lifetime. The docs describe the code as single use with consumption in one transaction, and the matrix case for grant removal does not check whether the code survives the refusal. Impact is small because redemption still needs the PKCE verifier and a live parent.
         recommendation:
-          Decide the intended semantics. If a refused redemption should spend the code, commit the consumption before returning the refusal, as the verifier-mismatch path already does. Then add a step after the refusal at :319 that re-grants login and asserts the same code is still refused. Otherwise, document that a code refused for a gate or liveness reason is not spent.
+          Decide the intended semantics: either commit consumption before returning the refusal, or document that a code refused for a gate or liveness reason is not spent.
+
+        Question for the user (surfaced by evaluation; not resolved autonomously):
+          Should a handoff redemption with the correct PKCE verifier that is refused for a gate or liveness reason (app login not granted, parent revoked) spend the code, or leave it redeemable for the rest of its 60 s lifetime?
+        Options:
+          1. Spend the code on every refused redemption: commit the consumption before returning the refusal; add a matrix step; needs security review.
+          2. Keep the current behavior and document it: docs state a code refused for a gate or liveness reason is not spent; add a pinning test.
+        Recommended option: Spend the code on every refused redemption.
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
