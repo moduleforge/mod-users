@@ -30,3 +30,7 @@ security_review: required
 - Finding yIRg: a finding in this plan's `plan/findings.yaml`.
 - Finding 3Eog: a finding in this plan's `plan/findings.yaml`.
 - Finding LQIN: a finding in this plan's `plan/findings.yaml`.
+
+## Status
+
+Outcome: succeeded (2026-12-01). `StepUpDialog.startProvider` now passes `pathname + search`, gated by `isSafeReturnPath`, else `undefined`. Tests added in `gui/src/components/step-up-dialog.test.tsx`, `oidc-callback-page.test.tsx`, `authorize-page.test.tsx`. GUI suite (635 pass) and `make lint` (tsc) pass. Source: `gui/src/components/step-up-dialog.tsx`.

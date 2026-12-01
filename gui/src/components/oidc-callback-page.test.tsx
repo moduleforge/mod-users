@@ -225,6 +225,18 @@ describe('OidcCallbackPage link and step-up returns', () => {
     expect(outcome.errors).toEqual([]);
   });
 
+  test('#stepped_up=1 returns to a url-encoded path that carries a query', async () => {
+    const session = signInTab();
+    const target = '/auth/authorize?client_id=a&code_challenge=c&code_challenge_method=S256&state=s';
+    setHash(`#stepped_up=1&return=${encodeURIComponent(target)}`);
+    const { outcome } = await mountCallback({
+      ...session,
+      'POST /v1/auth/token': () => tokenResponse({ access_token: jwtFixture('fresh-access') }),
+    });
+    await waitFor(() => expect(outcome.completed).toEqual([target]));
+    expect(outcome.errors).toEqual([]);
+  });
+
   test('#stepped_up=1 while impersonating issues no token request and does not report raised assurance', async () => {
     const session = signInTab();
     setStoredImpersonating(true);
