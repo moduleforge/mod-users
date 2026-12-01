@@ -599,11 +599,13 @@ phases:
           slug: scope-oidc-providers-read-in-host-only-docs
           title: Scope The oidc_providers Read In The Host-Only Party Write Docs
           path: phase-16-remediation-09/001-scope-oidc-providers-read-in-host-only-docs.md
-          done: false
+          done: true
           tier: sonnet-med
+          digest: 'Docs-only: oidc_providers host-only write attribution corrected in three docs; denial is an unmapped 500, not 403; authorize/deauthorize do not read oidc_providers.'
           findings:
             - XBbL
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-16-001
+            commit:
+                - 512ddbd7ab6296140d0a8a0f69bb386864379f1e
             merge: null
