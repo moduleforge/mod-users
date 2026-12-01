@@ -182,11 +182,13 @@ phases:
           slug: update-architecture-docs
           title: Update Architecture Docs
           path: phase-06-doc-updates/001-update-architecture-docs.md
-          done: false
+          done: true
           tier: sonnet-high
+          digest: Docs already covered the model in sessions-and-tokens, cors, consumer notes and README. Gaps in architecture.md filled (overview host model, D18/D25 completion, new D32-D36 decisions); one wording fix in mod-users-spec.md. Validation greps passed for the scoped words; forbidden-word hits remain in README, cors.md and consumer-upgrade-notes.md outside this task's scope.
           git:
-            branch: null
-            commit: []
+            branch: plan/managed-login-auth-host-06-001
+            commit:
+                - c5194777
             merge: null
     - number: 7
       slug: pin-readiness
