@@ -36,15 +36,6 @@ items:
         - priority:medium
         - effort:small
       text: docs/mf-standards/architecture/auth-host-design.md (Authorize errors) gives every no-host-session refusal of POST /v1/session/authorize as 401 error.code unauthenticated, including a bearer that fails verification. The host cookie gate (api/internal/handlers/session/host_session.go) answers unauthenticated for no bearer and no cookie, more than one cookie, and a dead cookie, but a presented bearer that fails goes through auth.NewRequireSessionAuth, whose writeAuthError (api/internal/auth/middleware.go) answers error.code unauthorized, users.session_revoked or users.profile_unavailable. Decide whether authorize maps those to unauthenticated or the contract admits the shared middleware codes.
-    - title: If the manifest change is to be checked, rege
-      id: Uael
-      date: "2026-12-01"
-      tags:
-        - type:ambiguity
-        - plan/phase:auth-host-server
-        - priority:unspecified
-        - effort:unspecified
-      text: If the manifest change is to be checked, regenerate a consuming app's composition root (for example app-mfmanager) with mfgen; it removes requireSessionAuth and adds service:authenticator to sessionHandler. Findings NvSO (users-gui must send credentials same-origin on sign-in, authorize and logout) and plVm (authorize bearer failure codes differ from contract) were filed by the agent via followups_add and are not re-triaged here.
     - title: The /v1/session authentication wiring is des…
       id: RcYc
       date: "2026-12-01"
@@ -568,4 +559,13 @@ closed:
       title: Host GUI credentials mode
       disposition: promoted
       ref: NvSO
+      date: "2026-12-01"
+    - id: Uael
+      title: If the manifest change is to be checked, rege
+      disposition: dismissed
+      reason: |-
+        Already planned: phase-07-pin-readiness/001-verify-pin-readiness.md. Requirement 4 runs mfgen
+        generation against a scratch copy of a consumer and builds the generated composition root,
+        which checks the manifest change (requireSessionAuth removed, service authenticator on
+        sessionHandler) this item asks to verify. Its NvSO and plVm notes are evaluated under those ids.
       date: "2026-12-01"
