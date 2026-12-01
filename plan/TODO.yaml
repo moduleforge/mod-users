@@ -421,5 +421,6 @@ phases:
             - cc17
           git:
             branch: plan/managed-login-auth-host-12-002
-            commit: []
+            commit:
+                - 821dc97d
             merge: null
