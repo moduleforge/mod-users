@@ -54,6 +54,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: Ensure the host-cookie task applies Sec-Fetch-Site/Origin/JSON request checks on the bearer path (finding 0DuF).
+    - title: 'Resolve followup x3It: static AllowCredential'
+      id: LEga
+      date: "2026-12-01"
+      tags:
+        - type:ambiguity
+        - plan/phase:auth-host-server
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Resolve followup x3It: static AllowCredentials kept unchanged; dynamic policy never allows credentials; host cookie does not depend on credentialed CORS. Docs task should carry rationale into docs/cors.md.'
 closed:
     - id: sFaR
       title: Project doc is not reachable from README.md…
