@@ -3739,3 +3739,23 @@ items:
           pre-existing: "Routes were replaced, not migrated ... the identity-switch token is replaced by an impersonation child session." -- Genuine history phrasing (D31 title and body).
         recommendation:
           Retitle and reword in current terms: the API exposes only the identity-model route families with no compatibility layer.
+    - title: 'pre-existing: "...cannot be used to reach an…'
+      id: Ln1w
+      date: "2026-12-01"
+      tags:
+        - type:documentation
+        - priority:low
+        - effort:small
+        - plan/phase:doc-updates
+        - plan/slug:managed-login-auth-host
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: docs/architecture/sessions-and-tokens.md
+        lines: 137
+        severity: suggestion
+        confidence: high
+        concerns: documentation
+        description:
+          pre-existing: "...cannot be used to reach any other party" -- False positive from the pattern (matches 'used to' in 'cannot be used to'). Not history.
+        recommendation:
+          No change needed.
