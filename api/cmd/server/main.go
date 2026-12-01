@@ -384,7 +384,10 @@ func main() {
 		)
 	}
 
-	// Build server + router.
+	// Build server + router. The client-origin lookup drives the host's
+	// dynamic CORS policy for registered client origins (ignored on a client
+	// app); server.New reads it from cfg.
+	cfg.SetClientOriginLookup(server.NewClientOriginLookup(pool))
 	srv, r := server.New(cfg)
 
 	// Health endpoints (unauthenticated).
@@ -481,6 +484,7 @@ func main() {
 	// cheap (a CurrentState() read is a single atomic pointer load).
 	requireConfirmed := auth.RequireOIDCConfirmed(onboarding.CurrentState, remoteHost)
 	requireAuth := auth.NewRequireAuth(authenticator)
+	requireSessionAuth := auth.NewRequireSessionAuth(authenticator)
 
 	// Public auth routes: no authentication middleware.
 	r.Route("/v1/auth", func(r chi.Router) {
@@ -488,10 +492,11 @@ func main() {
 		authhandlers.RegisterRoutes(r, authHandler, oidcHandler)
 	})
 
-	// Session routes: bearer-authenticated, including the OIDC step-up start.
+	// Session routes: bearer-authenticated, including the OIDC step-up start;
+	// a registered client app's audience is accepted here and nowhere else.
 	r.Route("/v1/session", func(r chi.Router) {
 		r.Use(requireConfirmed)
-		r.Use(requireAuth)
+		r.Use(requireSessionAuth)
 		session.RegisterSessionRoutes(r, sessionHandler, oidcHandler)
 	})
 

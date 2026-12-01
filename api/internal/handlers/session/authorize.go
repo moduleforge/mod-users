@@ -93,7 +93,9 @@ type authorizeResponse struct {
 // host session to the registered client app client_id and answers the URL the
 // host GUI navigates to, which carries a 60-second, single-use, PKCE-bound
 // code in its fragment. The caller's session must be a live host session (not
-// delegated, not an impersonation, with the host's own audience). The
+// delegated, not an impersonation, with the host's own audience; a token
+// carrying a registered client app's audience is refused here even though the
+// session routes authenticate it). The
 // redirect target is built only from the app's registered origins.
 //
 // Order: 401 (no or dead session), 400 (request shape), 429 (the per-session
@@ -119,6 +121,12 @@ func (h *SessionHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		apiresp.WriteJSON(w, http.StatusTooManyRequests, apiresp.Envelope{Error: apiresp.ErrorBody{
 			Code: codeRateLimited, Message: "too many authorize requests; try again shortly",
 		}})
+		return
+	}
+	if id.ClientAudience {
+		// A registered client app's token authenticates on the session routes
+		// but never delegates: authorize is for host-audience sessions only.
+		writeError(w, r, svc.ErrDelegationNotAllowed)
 		return
 	}
 	out, err := h.sessions.Authorize(r.Context(), svc.DelegateInput{

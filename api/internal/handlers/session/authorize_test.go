@@ -147,6 +147,25 @@ func TestAuthorizeRefusesANonInteractiveCaller(t *testing.T) {
 	}
 }
 
+// A token carrying a registered client app's audience authenticates on the
+// session routes but cannot authorize: 403 users.delegation_not_allowed
+// before the service is reached (the service here has no database).
+func TestAuthorizeRefusesAClientAudience(t *testing.T) {
+	t.Parallel()
+	sessions := svc.NewSessionService(nil, nil, nil, nil, nil, nil, nil, svc.SessionConfig{AuthorizeRateLimit: 10})
+	r := chi.NewRouter()
+	RegisterSessionRoutes(r, NewSessionHandler(sessions, nil), nil)
+	id := hostIdentity()
+	id.ClientAudience = true
+	rec := postAuthorize(r, id, authorizeBody(nil))
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), svc.CodeDelegationNotAllowed) {
+		t.Fatalf("status = %d body = %s, want 403 %s", rec.Code, rec.Body, svc.CodeDelegationNotAllowed)
+	}
+	if strings.Contains(rec.Body.String(), "redirect_url") {
+		t.Errorf("the refusal carried a redirect_url: %s", rec.Body)
+	}
+}
+
 func TestWriteAuthorizeErrorGivesTheGateRefusalTheContractShape(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()

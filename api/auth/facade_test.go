@@ -21,6 +21,7 @@ var (
 	_ func(*pgxpool.Pool, *Verifier, config.AuthConfig) *Authenticator                        = NewAuthenticator
 	_ func(*pgxpool.Pool, *Verifier, config.AuthConfig, coreAuthz.Authorizer) *Authenticator  = NewAuthenticatorWithAppGate
 	_ func(*Authenticator) func(http.Handler) http.Handler                                    = NewRequireAuth
+	_ func(*Authenticator) func(http.Handler) http.Handler                                    = NewRequireSessionAuth
 	_ func(*Authenticator, *AnonymousActor) func(http.Handler) http.Handler                   = NewResolveOrAnonymous
 	_ func() func(http.Handler) http.Handler                                                  = NewRequireVerifiedEmail
 	_ func(func() config.BootState, *config.RemoteHost) func(http.Handler) http.Handler       = RequireOIDCConfirmed

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/moduleforge/core-api/apiresp"
+	"github.com/moduleforge/core-api/opctx"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
 	usersdb "github.com/moduleforge/mod-users/model/db"
 )
@@ -458,9 +459,15 @@ type ClientCredentialsInput struct {
 // api_key credential, checks credential_profile_availability for the
 // profile, and issues a `cid` token (AUTH_CLIENT_CREDENTIALS_TTL, amr
 // ["swk"], acr the kind's base_acr). It creates no session and writes no
-// observation. Errors: ErrInvalidCredentials for an unknown, revoked or
-// expired client id or a wrong secret; the profile's unavailability
-// (ProfileUnavailable).
+// observation. A request naming an app takes that app's slug as the token's
+// audience and runs the app's invite-only `login` gate for the acting profile
+// before issuing, as sign-in does (the client-credentials audience gate's
+// mint-time half); a request naming no app takes the default audience.
+// Errors: ErrInvalidCredentials for an unknown, revoked or expired client id
+// or a wrong secret; an invalid-input error on app for an unknown or archived
+// app; ErrAppLoginNotGranted when the app's gate refuses the profile, or the
+// step-up action when the gate needs stronger or fresher factors; the
+// profile's unavailability (ProfileUnavailable).
 func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredentialsInput) (TokenResponse, error) {
 	if s.signer == nil {
 		return TokenResponse{}, errors.New("sessions: no token signer configured")
@@ -478,15 +485,28 @@ func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredent
 	}
 	cred := row.Credential
 
-	audience := s.cfg.DefaultAudience
-	if strings.TrimSpace(in.AppSlug) != "" {
-		if _, err := s.ResolveApp(ctx, in.AppSlug); err != nil {
-			return TokenResponse{}, err
-		}
-		audience = strings.TrimSpace(in.AppSlug)
+	kind, err := s.q.GetCredentialKind(ctx, cred.Kind)
+	if err != nil {
+		return TokenResponse{}, fmt.Errorf("sessions: load credential kind: %w", err)
 	}
 
-	views, err := loadProfileViews(ctx, s.pool, viewScope{principalID: cred.PrincipalID, credentialID: cred.ID}, nil)
+	audience := s.cfg.DefaultAudience
+	var gate appGate
+	if slug := strings.TrimSpace(in.AppSlug); slug != "" {
+		app, err := s.coreQ.GetAppBySlug(ctx, slug)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && app.ArchivedAt != nil) {
+			return TokenResponse{}, invalidField("app", "users.app_unknown", "unknown app")
+		}
+		if err != nil {
+			return TokenResponse{}, fmt.Errorf("sessions: resolve app: %w", err)
+		}
+		audience = slug
+		if app.InviteOnly {
+			gate = s.credentialGate(cred.PrincipalID, cred.ID, kind.BaseAcr, app.ID)
+		}
+	}
+
+	views, err := loadProfileViews(ctx, s.pool, viewScope{principalID: cred.PrincipalID, credentialID: cred.ID}, gate)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -514,10 +534,6 @@ func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredent
 		return TokenResponse{}, unavailableError(profile)
 	}
 
-	kind, err := s.q.GetCredentialKind(ctx, cred.Kind)
-	if err != nil {
-		return TokenResponse{}, fmt.Errorf("sessions: load credential kind: %w", err)
-	}
 	principal, err := s.coreQ.GetEntityByID(ctx, cred.PrincipalID)
 	if err != nil {
 		return TokenResponse{}, fmt.Errorf("sessions: load principal: %w", err)
@@ -544,6 +560,42 @@ func (s *SessionService) ClientCredentials(ctx context.Context, in ClientCredent
 		Profile:     &profile,
 		Profiles:    []ProfileView{profile},
 	}, nil
+}
+
+// credentialGate is the invite-only `login` gate of app appID for a
+// client-credentials token about to be issued: Authorize(ctx-with-candidate,
+// "login", &appID) with the API key as the credential, its kind's base_acr as
+// the assurance and the issue time as auth_time, exactly as the
+// authenticator re-runs it on every request the token makes. An absent
+// authorizer admits nobody.
+func (s *SessionService) credentialGate(principalID, credentialID int64, acr int16, appID int64) appGate {
+	return func(ctx context.Context, profileID int64) (bool, error) {
+		if s.az == nil {
+			return false, nil
+		}
+		// WHY no system-actor marker: the candidate is the API key's own
+		// principal acting as one of its profiles. IMPLIES: the gate is
+		// evaluated with the engine's assurance and owning-party gates applied
+		// to that credential.
+		candidate := opctx.WithAuthContext(ctx, opctx.AuthContext{
+			PrincipalID:  principalID,
+			ProfileID:    profileID,
+			CredentialID: credentialID,
+			ACR:          acr,
+			AuthTime:     s.now(),
+		})
+		err := s.az.Authorize(candidate, opLoginApp, &appID)
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, apiresp.ErrForbidden), errors.Is(err, apiresp.ErrUnauthenticated):
+			return false, nil
+		case isStepUpRequired(err):
+			return false, err
+		default:
+			return false, fmt.Errorf("sessions: app gate: %w", err)
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------

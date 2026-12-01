@@ -57,9 +57,24 @@ func NewRequireAuth(a *Authenticator) func(http.Handler) http.Handler {
 	if a == nil {
 		panic("auth: NewRequireAuth: authenticator must not be nil")
 	}
+	return requireAuth(a.Authenticate)
+}
+
+// NewRequireSessionAuth is NewRequireAuth for the session routes
+// (/v1/session): on an authorization host it also accepts a bearer carrying a
+// registered client app's audience (Authenticator.AuthenticateSessionRoute),
+// which acts only on its own session; every other route refuses such a token.
+func NewRequireSessionAuth(a *Authenticator) func(http.Handler) http.Handler {
+	if a == nil {
+		panic("auth: NewRequireSessionAuth: authenticator must not be nil")
+	}
+	return requireAuth(a.AuthenticateSessionRoute)
+}
+
+func requireAuth(authenticate func(*http.Request) (*Identity, error)) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id, err := a.Authenticate(r)
+			id, err := authenticate(r)
 			if err != nil {
 				writeAuthError(w, r, err)
 				return

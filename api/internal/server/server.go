@@ -12,6 +12,13 @@ import (
 
 // New builds an http.Server with a chi router, base middleware, and CORS.
 // Callers mount route groups on the returned Router before starting.
+//
+// On an authorization host, CORS from the registered client origins
+// (mod_users.app_client_origins) is allowed on the token, handoff and session
+// routes when cfg carries a client-origin lookup: install it with
+// cfg.SetClientOriginLookup(NewClientOriginLookup(pool)) before calling New.
+// The module manifest's clientOriginLookup hook does this in every generated
+// composition root.
 func New(cfg *config.Config) (*http.Server, *chi.Mux) {
 	r := chi.NewRouter()
 
@@ -28,9 +35,11 @@ func New(cfg *config.Config) (*http.Server, *chi.Mux) {
 	r.Use(Recoverer)
 	r.Use(AccessLog)
 
-	// CORS — default deny. See corsOptions for the policy.
-	if opts, ok := corsOptions(cfg); ok {
-		r.Use(cors.Handler(opts))
+	// CORS — default deny. See corsOptions for the static policy and
+	// corsMiddleware for the registered client origins of an authorization
+	// host.
+	if mw := corsMiddleware(cfg); mw != nil {
+		r.Use(mw)
 	}
 
 	srv := &http.Server{
@@ -46,7 +55,7 @@ func New(cfg *config.Config) (*http.Server, *chi.Mux) {
 // CORS headers and browsers block them.
 //
 //   - Explicit allow-list (no "*"): the listed origins are echoed back and
-//     credentials are allowed.
+//     credentials are allowed (see the AllowCredentials line below).
 //   - Empty CORS_ORIGINS in DeployModeLocal: a documented dev convenience,
 //     allow-all ("*") WITHOUT credentials.
 //   - Empty CORS_ORIGINS in any other mode: deny (ok == false).
@@ -91,8 +100,16 @@ func corsOptions(cfg *config.Config) (cors.Options, bool) {
 		// X-Setup-Token is listed because POST /v1/bootstrap and the /v1/oidc-config
 		// writes carry it; without it the browser preflight for those calls fails,
 		// which implies a cross-origin setup client could never complete them.
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-App", "X-Request-ID", "X-Setup-Token"},
-		ExposedHeaders:   []string{"X-Request-ID"},
+		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type", "X-App", "X-Request-ID", "X-Setup-Token"},
+		ExposedHeaders: []string{"X-Request-ID"},
+		// Credentials stay allowed for an explicit allow-list and off for the
+		// wildcard. The API authenticates with bearer tokens; the consumers of
+		// credentialed CORS are the two OIDC start POSTs, which send
+		// credentials: 'include' for the oidc_state cookie and are cross-origin
+		// only when a deployment serves its GUI and API from different
+		// origins. The host session cookie needs no CORS at all (the host GUI
+		// is same-origin with the host API), and the dynamic client-origin
+		// policy (clientOriginCORSOptions) never allows credentials.
 		AllowCredentials: !wildcard,
 		MaxAge:           300,
 	}, true
