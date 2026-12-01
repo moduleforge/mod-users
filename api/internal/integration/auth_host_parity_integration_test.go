@@ -420,12 +420,7 @@ func TestAuthHostParity_SingletonAndManaged(t *testing.T) {
 			cur.wantStatus(t, http.StatusOK)
 			var body map[string]any
 			cur.into(t, &body)
-			keys := make([]string, 0, len(body))
-			for k := range body {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			sessionKeys[i] = strings.Join(keys, ",")
+			sessionKeys[i] = strings.Join(shapePaths("", body), ",")
 
 			s.end(t)
 			r := s.app.call(t, http.MethodGet, "/v1/probe", s.token.access(), nil, nil)
@@ -488,6 +483,31 @@ func TestAuthHostParity_SingletonAndManaged(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // routeSet is the "METHOD path" table of a composed router.
+// shapePaths returns the sorted, de-duplicated member paths of a decoded JSON
+// value, recursing through objects and array elements and ignoring the values
+// themselves, so two bodies with the same nested member names compare equal
+// while uuids, timestamps and tokens may differ.
+func shapePaths(prefix string, v any) []string {
+	set := map[string]bool{}
+	var walk func(p string, v any)
+	walk = func(p string, v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, child := range x {
+				path := p + "." + k
+				set[path] = true
+				walk(path, child)
+			}
+		case []any:
+			for _, child := range x {
+				walk(p+"[]", child)
+			}
+		}
+	}
+	walk(prefix, v)
+	return sortedKeys(set)
+}
+
 func routeSet(t *testing.T, h http.Handler) map[string]bool {
 	t.Helper()
 	routes, ok := h.(chi.Routes)
