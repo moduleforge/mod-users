@@ -224,6 +224,7 @@ describe('credentials of the host GUI auth calls', () => {
     ['auth.register', (c) => c.auth.register({ email: 'a@b.c', password: 'pw', given_name: 'A', family_name: 'B' })],
     ['auth.verifyEmailCode', (c) => c.auth.verifyEmailCode({ email: 'a@b.c', code: '123456' })],
     ['auth.anonymous', (c) => c.auth.anonymous({ device_id: 'd' })],
+    ['auth.handoff', (c) => c.auth.handoff('code', 'verifier')],
     ['bootstrap.bootstrap', (c) => c.bootstrap.bootstrap({ operator: { kind: 'natural_person' }, admin: { email: 'a@b.c', password: 'pw', given_name: 'A', family_name: 'B' } }, 'setup')],
     ['session.authorize', (c) => c.session.authorize({ client_id: 'a', code_challenge: 'c'.repeat(43), code_challenge_method: 'S256', state: 's' })],
     ['session.logout', (c) => c.session.logout()],
@@ -231,7 +232,6 @@ describe('credentials of the host GUI auth calls', () => {
   const OMIT: Array<[string, (c: typeof client) => Promise<unknown>]> = [
     ['auth.requestEmailCode', (c) => c.auth.requestEmailCode({ email: 'a@b.c' })],
     ['auth.token', (c) => c.auth.token({ grant_type: 'refresh_token', refresh_token: 'r', profile_uuid: PROFILE_A.uuid })],
-    ['auth.handoff', (c) => c.auth.handoff('code', 'verifier')],
     ['session.get', (c) => c.session.get()],
     ['session.switch', (c) => c.session.switch(PROFILE_A.uuid)],
     ['session.fork', (c) => c.session.fork({ accessToken: jwtFixture('sibling') })],
@@ -247,6 +247,15 @@ describe('credentials of the host GUI auth calls', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.credentials).toBe('same-origin');
     expect(calls[0]!.headers['Content-Type']).toBe('application/json');
+  });
+
+  test('remote mode: a handoff routed to the host omits credentials', async () => {
+    signedInTab();
+    const calls = await useRemote();
+    await sameOriginClient.auth.handoff('code', 'verifier');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.origin).toBe(HOST_ORIGIN);
+    expect(calls[0]!.credentials).toBe('omit');
   });
 
   test.each(OMIT)('local mode: %s omits credentials', async (_n, run) => {

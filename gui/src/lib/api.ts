@@ -231,7 +231,7 @@ export interface RequestOptions extends RequestInit {
    * browser stores and returns the host session cookie (`mf_host_session`) of
    * the host's own GUI, which is served from the same origin as the host API.
    * Set only by the host GUI's own auth calls (login, register, email-code
-   * verify, anonymous, bootstrap, authorize and logout). Every other request is
+   * verify, anonymous, bootstrap, handoff, authorize and logout). Every other request is
    * `credentials: 'omit'`. The option sends nothing cross-origin and nothing to
    * a remote host: a request routed to `authHostUrl`, or to a URL whose origin
    * is not the page's, stays `'omit'`.
@@ -1335,7 +1335,7 @@ const seg = (value: string): string => encodeURIComponent(value);
  *
  * Every request sends `Authorization: Bearer <this tab's access token>` and
  * `credentials: 'omit'`, except the host GUI's own auth calls (login, register,
- * email-code verify, anonymous, bootstrap, authorize, logout), which send
+ * email-code verify, anonymous, bootstrap, handoff, authorize, logout), which send
  * `credentials: 'same-origin'` to the page's own origin so the host session
  * cookie is stored and returned. In remote mode (see `discoverAuthHost`) the
  * refresh grant, handoff and `/v1/session` calls go to the authorization host. A 401 that is not a revocation triggers one shared
@@ -1526,11 +1526,16 @@ export function createUsersClient({ baseUrl }: UsersClientOptions) {
        * code, with the verifier behind the challenge this tab sent at OIDC
        * start, for a token response. Prefer the auth context's
        * `completeHandoff`, which supplies and clears the stored verifier.
+       * A host GUI handoff on the page's own origin sends
+       * `credentials: 'same-origin'` so the browser stores the
+       * `mf_host_session` cookie set on the response; a handoff routed to a
+       * remote host stays `'omit'`.
        */
       handoff: (code: string, verifier: string) =>
         tokenRequest('/v1/auth/handoff', {
           ...jsonBody({ code, verifier }),
           skipAuthRedirect: true,
+          sameOriginCredentials: true,
         }),
 
       /** `GET /v1/auth/providers` — never throws; see {@link fetchProviders}. */
