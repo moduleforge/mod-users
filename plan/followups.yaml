@@ -3819,3 +3819,11 @@ items:
           pre-existing: "A tracked, planned follow-up replaces these narrow refusals ..." -- Describes planned work, not history; mildly forward-looking but not a history marker.
         recommendation:
           Optionally move the planned-work note to the roadmap.
+    - title: Verify 'no SELECT on mod_users' doc wording
+      id: eU9D
+      date: "2026-12-02"
+      tags:
+        - type:documentation
+        - priority:medium
+        - effort:small
+      text: The client-app grants wording in README.md, docs/architecture.md, docs/consumer-upgrade-notes.md and docs/architecture/sessions-and-tokens.md (edited in b1dcf5ae) says a client app in remote host mode needs no SELECT on any mod_users table. app-mfmanager's provisioning (api/pgownership/moduleschema.go ~1780-1795, docs/architecture/managed-app-foundation-access.md:67-70) still grants managed app roles SELECT on mod-users' read surface (credential_kinds, users, user_identifiers, credentials, cred_oidc, party_authn_policies, credential_party_authorizations) and withholds only session, secret and oidc tables. Verify which tables a remote-mode client app actually reads and reword the docs to the accurate statement (the user decision is only that client apps need no access to oidc_config or oidc_providers).
