@@ -711,6 +711,19 @@ func TestRefreshState_BadDB(t *testing.T) {
 	}
 }
 
+// TestRefreshState_RemoteHostReadsNoDB pins that a client app of a remote
+// authorization host caches the confirmed opt-out without any database read:
+// the querier is erroringQuerier, which fails every method.
+func TestRefreshState_RemoteHostReadsNoDB(t *testing.T) {
+	h := newRemoteAwareConfirmer(t, remoteTestHost)
+	if err := h.RefreshState(context.Background()); err != nil {
+		t.Fatalf("RefreshState on a client app read the database: %v", err)
+	}
+	if got := h.CurrentState(); got != config.BootStateConfirmedOptOut {
+		t.Errorf("CurrentState = %v, want %v", got, config.BootStateConfirmedOptOut)
+	}
+}
+
 // TestMarkExternallyManaged_ConfirmsWithoutDB pins the managed-mode
 // affordance: MarkExternallyManaged flips the cached boot state to
 // ConfirmedOptOut purely in memory, never touching the querier (wired
