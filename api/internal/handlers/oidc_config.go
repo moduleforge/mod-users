@@ -126,8 +126,14 @@ func NewOIDCConfigHandler(deps OIDCConfigDeps) *OIDCConfigHandler {
 
 // RefreshState reads the oidc_config row, merges env + DB provider
 // rows, and recomputes BootState. Called once at boot and once after
-// every state-changing request (confirm, provider CRUD).
+// every state-changing request (confirm, provider CRUD). A client app of a
+// remote authorization host has no local OIDC onboarding, so it caches
+// BootStateConfirmedOptOut and reads no database table.
 func (h *OIDCConfigHandler) RefreshState(ctx context.Context) error {
+	if h.IsRemoteHost() {
+		h.MarkExternallyManaged()
+		return nil
+	}
 	row, err := h.deps.Queries.GetOIDCConfig(ctx)
 	if err != nil {
 		return err
