@@ -14,3 +14,7 @@ phases:
       slug: handoff-and-sign-in-hardening
       title: Handoff and Sign-In Hardening
       tasks: []
+    - number: 7
+      slug: rate-limited-routes
+      title: Rate-Limited Auth Host Routes
+      tasks: []
