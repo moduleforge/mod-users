@@ -101,4 +101,14 @@ phases:
     - number: 8
       slug: client-app-grants-and-docs
       title: Client-App Grants Evidence and Durable Docs
-      tasks: []
+      tasks:
+        - number: 1
+          slug: verify-client-app-table-reads
+          title: Verify the mod_users Tables a Client App Reads
+          path: phase-08-client-app-grants-and-docs/001-verify-client-app-table-reads.md
+          done: false
+          tier: sonnet-med
+          git:
+            branch: null
+            commit: []
+            merge: null
