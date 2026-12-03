@@ -112,3 +112,13 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: update-durable-docs
+          title: Update Durable Docs for the Decided Model
+          path: phase-08-client-app-grants-and-docs/002-update-durable-docs.md
+          done: false
+          tier: sonnet-med
+          git:
+            branch: null
+            commit: []
+            merge: null
