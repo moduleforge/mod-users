@@ -30,6 +30,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: authorize-bearer-failure-unauthenticated
+          title: Authorize Bearer Failure Answers 401 Unauthenticated
+          path: phase-05-remote-routes-and-authorize-401/002-authorize-bearer-failure-unauthenticated.md
+          done: false
+          tier: sonnet-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 6
       slug: handoff-and-sign-in-hardening
       title: Handoff and Sign-In Hardening
