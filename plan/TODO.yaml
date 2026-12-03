@@ -19,6 +19,7 @@ phases:
     - number: 5
       slug: remote-routes-and-authorize-401
       title: Remote-Mode Route Surface and Authorize 401
+      diff_base: 59a8dea26955ce07648da4304db62f0f120c2484
       tasks:
         - number: 1
           slug: unmount-host-write-routes-remote
