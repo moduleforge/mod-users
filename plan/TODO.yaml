@@ -64,6 +64,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 3
+          slug: spend-code-on-refused-redemption
+          title: Spend the Handoff Code on Every Refused Redemption
+          path: phase-06-handoff-and-sign-in-hardening/003-spend-code-on-refused-redemption.md
+          done: false
+          tier: opus-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 7
       slug: rate-limited-routes
       title: Rate-Limited Auth Host Routes
