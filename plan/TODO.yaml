@@ -88,6 +88,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: handoff-token-rate-limits
+          title: Rate-Limit the Handoff and Token Routes
+          path: phase-07-rate-limited-routes/002-handoff-token-rate-limits.md
+          done: false
+          tier: opus-high
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 8
       slug: client-app-grants-and-docs
       title: Client-App Grants Evidence and Durable Docs
