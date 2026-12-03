@@ -75,13 +75,13 @@ func (s *stack) orderRouter() http.Handler {
 	})
 	r.Route("/v1/principals", func(r chi.Router) {
 		r.Use(coreAuthz.RequireAuth, s.identityFromAuthContext)
-		principals.RegisterPrincipalRoutes(r, principals.NewPrincipalsHandler(s.users))
+		principals.RegisterPrincipalRoutes(r, principals.NewPrincipalsHandler(s.users, nil))
 	})
 	r.Route("/v1/impersonations", func(r chi.Router) {
 		r.Use(coreAuthz.RequireAuth, s.identityFromAuthContext)
 		handlers.RegisterImpersonationRoutes(r, handlers.NewImpersonationHandler(s.imps, nil))
 	})
-	partiesH := parties.NewPartiesHandler(s.profiles, s.partyPolicy)
+	partiesH := parties.NewPartiesHandler(s.profiles, s.partyPolicy, nil)
 	r.Route("/v1/parties", func(r chi.Router) {
 		r.Use(coreAuthz.RequireAuth, s.identityFromAuthContext)
 		parties.RegisterPartyRoutes(r, partiesH)

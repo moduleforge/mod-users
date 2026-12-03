@@ -562,11 +562,11 @@ func composeStack(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, a
 	})
 	r.Route("/v1/principals", func(r chi.Router) {
 		r.Use(requireAuth)
-		principals.RegisterPrincipalRoutes(r, principals.NewPrincipalsHandler(users))
+		principals.RegisterPrincipalRoutes(r, principals.NewPrincipalsHandler(users, remote))
 	})
 	partyPolicy := svc.NewPartyPolicyService(pool, coreQueries, az, group, users)
 	personal := svc.NewPersonalPartyService(group)
-	partiesH := parties.NewPartiesHandler(profiles, partyPolicy)
+	partiesH := parties.NewPartiesHandler(profiles, partyPolicy, remote)
 	r.Route("/v1/parties", func(r chi.Router) {
 		r.Use(requireAuth)
 		parties.RegisterPartyRoutes(r, partiesH)
