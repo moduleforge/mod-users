@@ -54,6 +54,16 @@ phases:
             branch: null
             commit: []
             merge: null
+        - number: 2
+          slug: refuse-direct-sign-in-client-apps
+          title: Refuse Direct Sign-In for Registered Client Apps
+          path: phase-06-handoff-and-sign-in-hardening/002-refuse-direct-sign-in-client-apps.md
+          done: false
+          tier: opus-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 7
       slug: rate-limited-routes
       title: Rate-Limited Auth Host Routes
