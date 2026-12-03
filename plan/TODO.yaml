@@ -5,7 +5,17 @@ phases:
     - number: 4
       slug: upstream-pins
       title: Upstream Pins
-      tasks: []
+      tasks:
+        - number: 1
+          slug: bump-mf-standards-and-mod-core-pins
+          title: Bump mf-standards Submodule and mod-core Pin
+          path: phase-04-upstream-pins/001-bump-mf-standards-and-mod-core-pins.md
+          done: false
+          tier: haiku-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 5
       slug: remote-routes-and-authorize-401
       title: Remote-Mode Route Surface and Authorize 401
