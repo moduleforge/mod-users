@@ -77,7 +77,17 @@ phases:
     - number: 7
       slug: rate-limited-routes
       title: Rate-Limited Auth Host Routes
-      tasks: []
+      tasks:
+        - number: 1
+          slug: authorize-rate-limited-helper
+          title: Authorize Rate Limit Through the Core rate_limited Helper
+          path: phase-07-rate-limited-routes/001-authorize-rate-limited-helper.md
+          done: false
+          tier: sonnet-med
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 8
       slug: client-app-grants-and-docs
       title: Client-App Grants Evidence and Durable Docs
