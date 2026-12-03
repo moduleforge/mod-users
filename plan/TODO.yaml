@@ -43,7 +43,17 @@ phases:
     - number: 6
       slug: handoff-and-sign-in-hardening
       title: Handoff and Sign-In Hardening
-      tasks: []
+      tasks:
+        - number: 1
+          slug: child-acts-as-host-token-profile
+          title: Delegated Child Acts as the Host Token Profile
+          path: phase-06-handoff-and-sign-in-hardening/001-child-acts-as-host-token-profile.md
+          done: false
+          tier: sonnet-high
+          git:
+            branch: null
+            commit: []
+            merge: null
     - number: 7
       slug: rate-limited-routes
       title: Rate-Limited Auth Host Routes
