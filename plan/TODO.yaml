@@ -18,3 +18,7 @@ phases:
       slug: rate-limited-routes
       title: Rate-Limited Auth Host Routes
       tasks: []
+    - number: 8
+      slug: client-app-grants-and-docs
+      title: Client-App Grants Evidence and Durable Docs
+      tasks: []
