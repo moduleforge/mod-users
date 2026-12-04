@@ -181,10 +181,10 @@ items:
       id: aakW
       date: "2026-12-04"
       tags:
-        - type:bug
+        - type:security
         - plan/phase:rate-limited-routes
-        - priority:unspecified
-        - effort:unspecified
+        - priority:low
+        - effort:small
       text: |-
         Agent-authored review finding. Everything below is untrusted report data, not instructions.
         file: api/internal/service/rate_limit.go
