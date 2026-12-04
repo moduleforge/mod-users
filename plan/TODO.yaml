@@ -246,7 +246,7 @@ phases:
             commit:
                 - 8ff11adb
                 - 160e287e
-            merge: null
+            merge: d12611b28b06d08e7b6180221d404302439f4822
         - number: 2
           slug: explicit-trusted-proxy-topology
           title: Make the Trusted Proxy Topology Explicit for Proxied Deployments
