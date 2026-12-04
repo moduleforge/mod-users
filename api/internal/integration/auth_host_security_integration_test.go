@@ -333,7 +333,7 @@ func TestSecurityMatrix_AccessGate(t *testing.T) {
 		_, code, _ := env.authorize(t, host.access(), authorizeReq(c.slug, "s")).redirect(t)
 		env.exec(t, "remove grant", `DELETE FROM grants WHERE actor_id = $1 AND target_id = $2`, personal, c.id)
 		r := env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code))
-		r.wantError(t, http.StatusForbidden, "users.app_login_not_granted", "")
+		r.wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "app_login_not_granted")
 		r.wantNoTokens(t, "redemption without the grant")
 	})
 

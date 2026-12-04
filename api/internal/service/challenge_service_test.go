@@ -256,6 +256,43 @@ func TestIssueTokenInTx_HandoffIsSixtySeconds(t *testing.T) {
 	}
 }
 
+func TestIssueTokenInTx_HandoffCarriesTheProfile(t *testing.T) {
+	t.Parallel()
+	var captured usersdb.CreateChallengeParams
+	q := &handoffQ{onCreate: func(a usersdb.CreateChallengeParams) { captured = a }}
+	s := NewChallengeService(q, nil)
+	s.newQ = func(pgx.Tx) usersdb.Querier { return q }
+	in := IssueTokenInput{
+		Kind: ChallengeLoginHandoff, Subject: Subject{PrincipalID: 5, SessionID: 9}, BindingHash: testHandoffChallenge,
+	}
+	if _, err := s.IssueTokenInTx(context.Background(), nil, in); err != nil {
+		t.Fatal(err)
+	}
+	if captured.ProfileID.Valid {
+		t.Errorf("profile_id = %+v, want NULL when no profile is given", captured.ProfileID)
+	}
+	in.ProfileID = 77
+	if _, err := s.IssueTokenInTx(context.Background(), nil, in); err != nil {
+		t.Fatal(err)
+	}
+	if !captured.ProfileID.Valid || captured.ProfileID.Int64 != 77 {
+		t.Errorf("profile_id = %+v, want 77", captured.ProfileID)
+	}
+}
+
+func TestIssueTokenInTx_OnlyAHandoffCarriesAProfile(t *testing.T) {
+	t.Parallel()
+	q := &handoffQ{onCreate: func(usersdb.CreateChallengeParams) { t.Error("a challenge was inserted") }}
+	s := NewChallengeService(q, nil)
+	s.newQ = func(pgx.Tx) usersdb.Querier { return q }
+	_, err := s.IssueTokenInTx(context.Background(), nil, IssueTokenInput{
+		Kind: ChallengePasswordReset, Subject: Subject{PrincipalID: 5}, ProfileID: 77,
+	})
+	if err == nil {
+		t.Error("a password_reset with a profile: want a refusal")
+	}
+}
+
 // testHandoffChallenge is the challenge of the RFC 7636 example verifier.
 const testHandoffChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 

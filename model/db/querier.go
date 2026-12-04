@@ -65,7 +65,8 @@ type Querier interface {
 	CreateAppClientOrigin(ctx context.Context, arg CreateAppClientOriginParams) (AppClientOrigin, error)
 	// Direct insert for challenges without a cooldown (login_handoff, step_up
 	// bound to a credential). binding_hash is the login_handoff verifier challenge;
-	// NULL for every other kind.
+	// NULL for every other kind. profile_id is the profile a delegated
+	// login_handoff acts as when redeemed; NULL for every other challenge.
 	CreateChallenge(ctx context.Context, arg CreateChallengeParams) (AuthChallenge, error)
 	// Queries over mod_users.auth_challenges: one-time codes and tokens. Only the
 	// hash of a code is stored. Challenges are not credentials.

@@ -330,7 +330,8 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 
 // ExchangeHandoff redeems a login_handoff code (decision U7) once: it
 // consumes the challenge, checks its session is live, mints a refresh lineage
-// for the tab and runs the landing chain (the session's factor credential's
+// for the tab and lands: on the challenge's profile when it carries one
+// (landHandoff), else by the landing chain (the session's factor credential's
 // default profile, the user's default, the personal profile, the only
 // available profile) with the app's invite-only gate. The `login` observation
 // was written when the session was created (CreateSessionInTx, DelegateInTx).
@@ -349,14 +350,17 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 //
 // Errors: ErrInvalidCredentials for an unknown, expired or spent code, or a
 // missing, malformed or wrong verifier (indistinguishable); ErrSessionRevoked
-// when the session, or a delegated child's parent, is not live.
+// when the session, or a delegated child's parent, is not live;
+// ProfileUnavailable when the challenge's profile is not available or not
+// admitted by the app gate (the refusal spends the code).
 func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier string) (TokenResponse, error) {
 	if verifier == "" {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
 	var (
-		resp  TokenResponse
-		spent bool
+		resp    TokenResponse
+		spent   bool
+		refused error
 	)
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		q := s.usersQ(tx)
@@ -392,19 +396,14 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 		if err != nil {
 			return fmt.Errorf("sessions: load user: %w", err)
 		}
-		credDefault, err := factorDefaultProfile(ctx, q, sess.ID)
+		landed, views, refusal, err := s.landHandoff(ctx, tx, q, sc, sess, user, ch.ProfileID)
 		if err != nil {
 			return err
 		}
-		landed, views, err := s.land(ctx, tx, sc, landingInput{
-			credentialDefaultProfileID: credDefault,
-			userDefaultProfileID:       user.DefaultProfileID.Int64,
-		})
-		if err != nil {
-			return err
-		}
-		if landed == nil && sc.inviteOnly && !anyAvailable(views) && anyGateLocked(views) {
-			return ErrAppLoginNotGranted
+		if refusal != nil {
+			// Commit the consumption: a refused redemption spends the code.
+			refused = refusal
+			return nil
 		}
 		refresh, err := s.mintRefreshInTx(ctx, q, sess, uuid.New())
 		if err != nil {
@@ -423,7 +422,55 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 	if spent {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
+	if refused != nil {
+		return TokenResponse{}, refused
+	}
 	return resp, nil
+}
+
+// landHandoff chooses the profile a redeemed handoff acts as. A code that
+// carries a profile (a delegated code: the profile the host token acted as and
+// the confirmation named) lands on exactly that profile when it is available
+// to the session and admitted by the app gate; otherwise refusal is
+// ProfileUnavailable and nothing else is tried, because a fallback could land
+// on a profile broader than the confirmed one. A code with no profile (an OIDC
+// sign-in) runs the landing chain with the app's invite-only gate, whose
+// ErrAppLoginNotGranted is returned in err and rolls the consumption back. The
+// caller commits the code's consumption on a non-nil refusal.
+func (s *SessionService) landHandoff(ctx context.Context, tx pgx.Tx, q usersdb.Querier, sc sessionContext, sess usersdb.Session, user usersdb.User, profileID int64) (landed *ProfileView, views []ProfileView, refusal, err error) {
+	if profileID != 0 {
+		views, err = s.sessionViews(ctx, tx, sc)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		v, ok := findViewByID(views, profileID)
+		switch {
+		case !ok:
+			return nil, views, ProfileUnavailable("not_held"), nil
+		case !v.Available:
+			reason := "not_held"
+			if v.Lock != nil {
+				reason = v.Lock.Reason
+			}
+			return nil, views, ProfileUnavailable(reason), nil
+		}
+		return &v, views, nil, nil
+	}
+	credDefault, err := factorDefaultProfile(ctx, q, sess.ID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	landed, views, err = s.land(ctx, tx, sc, landingInput{
+		credentialDefaultProfileID: credDefault,
+		userDefaultProfileID:       user.DefaultProfileID.Int64,
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if landed == nil && sc.inviteOnly && !anyAvailable(views) && anyGateLocked(views) {
+		return nil, nil, nil, ErrAppLoginNotGranted
+	}
+	return landed, views, nil, nil
 }
 
 // factorDefaultProfile returns the default_profile_id of the session's first

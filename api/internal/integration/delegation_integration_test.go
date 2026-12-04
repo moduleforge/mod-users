@@ -309,7 +309,7 @@ func TestDelegation_LoginGateAtDelegationAndRedemption(t *testing.T) {
 	_, code, _ := env.authorize(t, host.access(), authorizeReq(c.slug, "s")).redirect(t)
 	env.exec(t, "remove grant", `DELETE FROM grants WHERE actor_id = $1 AND target_id = $2`, personal, c.id)
 	env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code)).
-		wantError(t, http.StatusForbidden, "users.app_login_not_granted", "")
+		wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "app_login_not_granted")
 	// And on the child's next request (the per-request gate).
 	env.do(t, http.MethodGet, "/v1/session", tk.access(), nil).
 		wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "app_login_not_granted")
