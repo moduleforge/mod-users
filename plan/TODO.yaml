@@ -92,6 +92,7 @@ phases:
     - number: 7
       slug: rate-limited-routes
       title: Rate-Limited Auth Host Routes
+      diff_base: f4881601de3ca7c6fa2152e848525092b1eed5bd
       tasks:
         - number: 1
           slug: authorize-rate-limited-helper
