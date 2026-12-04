@@ -208,9 +208,12 @@ func RegisterImpersonationRoutes(r chi.Router, h *ImpersonationHandler) {
 }
 
 // NewPrincipalsHandler constructs the /v1/principals handler over the user
-// service, which must have been wired with UserService.WithSelfService.
-func NewPrincipalsHandler(users *usersservice.UserService) *PrincipalsHandler {
-	return innerprincipals.NewPrincipalsHandler(users)
+// service, which must have been wired with UserService.WithSelfService. remote
+// is the deployment's authorization host (config.AuthConfig.RemoteHost), nil
+// when the deployment is its own host; a client app mounts only the read
+// routes.
+func NewPrincipalsHandler(users *usersservice.UserService, remote *config.RemoteHost) *PrincipalsHandler {
+	return innerprincipals.NewPrincipalsHandler(users, remote)
 }
 
 // RegisterPrincipalRoutes mounts the /v1/principals routes on r; the caller
@@ -220,9 +223,12 @@ func RegisterPrincipalRoutes(r chi.Router, h *PrincipalsHandler) {
 }
 
 // NewPartiesHandler constructs the party-administration handler over the
-// profile service and the party gating service.
-func NewPartiesHandler(profiles *usersservice.ProfileService, policy *usersservice.PartyPolicyService) *PartiesHandler {
-	return innerparties.NewPartiesHandler(profiles, policy)
+// profile service and the party gating service. remote is the deployment's
+// authorization host (config.AuthConfig.RemoteHost), nil when the deployment
+// is its own host; a client app mounts only the read routes and no
+// /v1/profiles route.
+func NewPartiesHandler(profiles *usersservice.ProfileService, policy *usersservice.PartyPolicyService, remote *config.RemoteHost) *PartiesHandler {
+	return innerparties.NewPartiesHandler(profiles, policy, remote)
 }
 
 // RegisterPartyRoutes mounts the /v1/parties routes on r (a party's profiles,

@@ -556,6 +556,30 @@ var clientAppSessionRoutes = []string{
 	"GET /v1/auth/host", "GET /v1/me/", "GET /v1/me/identifiers", "GET /v1/me/credentials",
 }
 
+// hostOnlyWriteRoutes are the principal and party administration writes: they
+// write mod_users (or revoke sessions), so only the authorization host mounts
+// them.
+var hostOnlyWriteRoutes = []string{
+	"POST /v1/principals/{uuid}/disable", "POST /v1/principals/{uuid}/enable",
+	"POST /v1/principals/{uuid}/credentials/api-keys", "POST /v1/principals/{uuid}/credentials/ssh-keys",
+	"DELETE /v1/principals/{uuid}/credentials/{credential_uuid}",
+	"POST /v1/parties/{party_uuid}/profiles", "POST /v1/parties/{party_uuid}/managed-users",
+	"PUT /v1/parties/{party_uuid}/authn-policy",
+	"PUT /v1/parties/{party_uuid}/credential-authorizations/{credential_uuid}",
+	"DELETE /v1/parties/{party_uuid}/credential-authorizations/{credential_uuid}",
+	"PUT /v1/parties/{party_uuid}/confinements/{credential_uuid}",
+	"DELETE /v1/parties/{party_uuid}/confinements/{credential_uuid}",
+	"PATCH /v1/profiles/{uuid}",
+}
+
+// clientAppAdminReadRoutes are the principal and party reads a client app
+// mounts.
+var clientAppAdminReadRoutes = []string{
+	"GET /v1/principals/", "GET /v1/principals/{uuid}", "GET /v1/principals/{uuid}/credentials",
+	"GET /v1/parties/{party_uuid}/profiles", "GET /v1/parties/{party_uuid}/authn-policy",
+	"GET /v1/parties/{party_uuid}/credential-authorizations",
+}
+
 var sessionPrefixes = []string{"/v1/auth", "/v1/session", "/v1/impersonations", "/v1/me", "/v1/oidc-config", "/v1/bootstrap"}
 
 func hasAnyPrefix(path string, prefixes []string) bool {
@@ -631,7 +655,41 @@ func TestAuthHostParity_RouteSurface(t *testing.T) {
 		}
 	})
 
-	fill := strings.NewReplacer("{uuid}", "11111111-1111-1111-1111-111111111111", "{provider}", "idp", "{id}", "idp")
+	t.Run("every host-only write route is mounted at the host and none at a client app", func(t *testing.T) {
+		for _, r := range hostOnlyWriteRoutes {
+			if !hostRoutes[r] {
+				t.Errorf("the host does not mount %q", r)
+			}
+			if remoteRoutes[r] {
+				t.Errorf("the client app mounts %q", r)
+			}
+		}
+	})
+
+	t.Run("a client app mounts the principal and party reads", func(t *testing.T) {
+		for _, r := range clientAppAdminReadRoutes {
+			if !hostRoutes[r] || !remoteRoutes[r] {
+				t.Errorf("%q: host mounts=%v, client app mounts=%v, want both", r, hostRoutes[r], remoteRoutes[r])
+			}
+		}
+		for r := range remoteRoutes {
+			_, path, _ := strings.Cut(r, " ")
+			if !hasAnyPrefix(path, []string{"/v1/principals", "/v1/parties", "/v1/profiles"}) {
+				continue
+			}
+			found := false
+			for _, want := range clientAppAdminReadRoutes {
+				found = found || want == r
+			}
+			if !found {
+				t.Errorf("the client app mounts %q, which is not a principal or party read", r)
+			}
+		}
+	})
+
+	fill := strings.NewReplacer(
+		"{uuid}", "11111111-1111-1111-1111-111111111111", "{party_uuid}", "22222222-2222-2222-2222-222222222222",
+		"{credential_uuid}", "33333333-3333-3333-3333-333333333333", "{provider}", "idp", "{id}", "idp")
 	remotePaths := map[string]bool{}
 	for r := range remoteRoutes {
 		_, path, _ := strings.Cut(r, " ")
@@ -652,6 +710,12 @@ func TestAuthHostParity_RouteSurface(t *testing.T) {
 			}
 		}
 		for _, r := range sessionWritingRoutes {
+			method, route, _ := strings.Cut(r, " ")
+			if got := appA.call(t, method, fill.Replace(route), child.access(), `{}`, nil); got.status != http.StatusNotFound && got.status != http.StatusMethodNotAllowed {
+				t.Errorf("client app %s = %d, want 404 (405 on a path whose read is mounted)", r, got.status)
+			}
+		}
+		for _, r := range hostOnlyWriteRoutes {
 			method, route, _ := strings.Cut(r, " ")
 			if got := appA.call(t, method, fill.Replace(route), child.access(), `{}`, nil); got.status != http.StatusNotFound && got.status != http.StatusMethodNotAllowed {
 				t.Errorf("client app %s = %d, want 404 (405 on a path whose read is mounted)", r, got.status)

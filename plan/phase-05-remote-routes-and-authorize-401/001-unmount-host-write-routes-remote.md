@@ -50,3 +50,31 @@ architectural_impact: true
 - After the registrar gating and its unit tests.
 - After the facade, manifest, `main.go` and harness wiring builds.
 - After the parity and restricted-role integration tests pass.
+
+## Status
+
+Outcome: succeeded (2026-12-03).
+
+Audit (route -> tables written, all confirmed; no route beyond the task's write set found):
+
+| Route | Writes |
+| --- | --- |
+| `POST /v1/principals/{uuid}/disable` | `public.principals` (disabled flag); `mod_users.sessions` (principal sessions revoked) |
+| `POST /v1/principals/{uuid}/enable` | `public.principals` (flag cleared); no `mod_users` write; unmounted with the disable lifecycle per the assumption |
+| `POST /v1/principals/{uuid}/credentials/api-keys` | `mod_users.credentials` and its API-key table (service-account key issue) |
+| `POST /v1/principals/{uuid}/credentials/ssh-keys` | `mod_users.credentials` and the SSH-key table |
+| `DELETE /v1/principals/{uuid}/credentials/{credential_uuid}` | `mod_users.credentials` (revoke); `mod_users.sessions` (sessions holding it ended) |
+| `POST /v1/parties/{party_uuid}/profiles` | `public.profiles`/entities (invite) |
+| `POST /v1/parties/{party_uuid}/managed-users` | `mod_users.users`, `user_identifiers`, `credentials`/password table; party profile |
+| `PUT /v1/parties/{party_uuid}/authn-policy` | `mod_users.party_authn_policies`; policy confirmations dropped |
+| `PUT`/`DELETE .../credential-authorizations/{credential_uuid}` | `mod_users.credential_party_authorizations` |
+| `PUT`/`DELETE .../confinements/{credential_uuid}` | `mod_users.credentials` (confinement) |
+| `PATCH /v1/profiles/{uuid}` | party profile status; departure cleanup |
+
+Reads kept mounted: principals `GET /`, `GET /{uuid}`, `GET /{uuid}/credentials`; parties `GET .../profiles`, `.../authn-policy`, `.../credential-authorizations`.
+
+Changed: [principals handler](../../api/internal/handlers/principals/handler.go), [parties handler](../../api/internal/handlers/parties/handler.go) and their tests, [facade](../../api/handlers/handlers.go), [main.go](../../api/cmd/server/main.go), [manifest](../../moduleforge.module.yaml), [openapi](../../api/openapi.yaml), and the integration harness, order, parity and new `remote_reads_integration_test.go` suites.
+
+Notes:
+- A write sharing a path with a mounted read (`POST .../profiles`, `PUT .../authn-policy`) answers `405`, not `404`: chi's method-not-allowed behavior, the same convention the existing parity test applies to `/v1/me`. Every other unmounted write answers `404`. None reaches a service or the database.
+- Grant-set difference: the test role of `newClientApp` holds `SELECT` on all public tables plus `appRoleTables` (the managed-app set plus `oidc_config`). `GET /v1/principals/{uuid}/credentials` also selects `cred_password`, `cred_ssh_key` and `cred_api_key`, which the managed-app grant set lacks; it answered `500` (SQLSTATE `42501`) until the new test granted those three tables to its role. Aligning the grant set (or the route) is a later task's job.

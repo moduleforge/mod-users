@@ -25,7 +25,7 @@ func authed(h http.Handler) http.Handler {
 func TestPolicyRoutesRejectMalformedUUIDsBeforeTheService(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterPartyRoutes(r, NewPartiesHandler(nil, nil))
+	RegisterPartyRoutes(r, NewPartiesHandler(nil, nil, nil))
 	id := uuid.New().String()
 	for _, rt := range []struct{ method, path string }{
 		{http.MethodGet, "/nope/authn-policy"},
@@ -49,7 +49,7 @@ func TestPolicyRoutesRejectMalformedUUIDsBeforeTheService(t *testing.T) {
 func TestPutAuthnPolicyRejectsAMalformedBody(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterPartyRoutes(r, NewPartiesHandler(nil, nil))
+	RegisterPartyRoutes(r, NewPartiesHandler(nil, nil, nil))
 	path := "/" + uuid.New().String() + "/authn-policy"
 	for _, body := range []string{`{"credential_rule":"any","min_acr":"high"}`, `not json`} {
 		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))

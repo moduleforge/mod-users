@@ -3413,6 +3413,8 @@ paths:
       description: |
         Disables the principal and revokes its sessions. Requires `update` on the principal and a step-up. The body is optional.
         Disabling the principal of the last effective operator administrator is refused with 409 `users.last_operator_admin`.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: disablePrincipal
       requestBody:
@@ -3446,6 +3448,8 @@ paths:
       summary: Enable a principal
       description: |
         The body is ignored.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: enablePrincipal
       responses:
@@ -3527,6 +3531,8 @@ paths:
         (`credentials` refused) or 409. Own-principal routes are refused for
         every caller, service accounts included; keys are rotated only by their
         owner or an operator.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: issuePrincipalAPIKey
       requestBody:
@@ -3569,6 +3575,8 @@ paths:
         (`credentials` refused) or 409. Own-principal routes are refused for
         every caller, service accounts included; keys are rotated only by their
         owner or an operator.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: installPrincipalSSHKey
       requestBody:
@@ -3614,6 +3622,8 @@ paths:
         (`credentials` refused) or 409. Own-principal routes are refused for
         every caller, service accounts included; keys are rotated only by their
         owner or an operator.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: revokePrincipalCredential
       responses:
@@ -3693,6 +3703,8 @@ paths:
         `confirm_policy_mismatch: true` to proceed; that needs `update` on the
         party (403 otherwise, and no profile is created).
         No email notification is sent.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: inviteToParty
       requestBody:
@@ -3740,6 +3752,8 @@ paths:
         while the caller is impersonating (an impersonation may not set a
         password or authorize a credential), after the 401 and 400 checks and
         before the party lookup; nothing is written.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: createManagedUser
       requestBody:
@@ -3809,6 +3823,8 @@ paths:
         credential; the member stays locked (`credential_not_authorized`) after
         acceptance until an administrator or the holder authorizes a
         credential.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: putPartyAuthnPolicy
       requestBody:
@@ -3881,6 +3897,8 @@ paths:
         profile in the party (404 otherwise; an invited or ended profile does not
         qualify). Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: authorizePartyCredential
       responses:
@@ -3915,6 +3933,8 @@ paths:
         profile in the party (404 otherwise; an invited or ended profile does not
         qualify). Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: deauthorizePartyCredential
       responses:
@@ -3959,6 +3979,8 @@ paths:
         unknown credential) and only the credential's holder may confine it,
         through the holder door. Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: confinePartyCredential
       responses:
@@ -4002,6 +4024,8 @@ paths:
         clear the confinement of their own personal credential. The
         administrator door is unaffected. Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: unconfinePartyCredential
       responses:
@@ -4034,6 +4058,8 @@ paths:
         move to from its current one; 409 `users.last_operator_admin` when
         ending or suspending the last active operator-party profile that holds
         the wildcard `manage` grant (checked in the transaction).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Profiles]
       operationId: updateProfileStatus
       requestBody:

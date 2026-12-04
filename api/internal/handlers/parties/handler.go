@@ -25,6 +25,7 @@ import (
 
 	"github.com/moduleforge/core-api/apiresp"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -34,17 +35,34 @@ import (
 type PartiesHandler struct {
 	profiles *svc.ProfileService
 	policy   *svc.PartyPolicyService
+	// remote is the authorization host this deployment delegates sign-in to,
+	// nil when the deployment is its own host (see RegisterPartyRoutes).
+	remote *config.RemoteHost
 }
 
 // NewPartiesHandler constructs the party-administration handler over the
-// profile service and the party gating service.
-func NewPartiesHandler(profiles *svc.ProfileService, policy *svc.PartyPolicyService) *PartiesHandler {
-	return &PartiesHandler{profiles: profiles, policy: policy}
+// profile service and the party gating service. remote is the deployment's
+// authorization host (config.AuthConfig.RemoteHost), nil when the deployment
+// is its own host.
+func NewPartiesHandler(profiles *svc.ProfileService, policy *svc.PartyPolicyService, remote *config.RemoteHost) *PartiesHandler {
+	return &PartiesHandler{profiles: profiles, policy: policy, remote: remote}
 }
 
 // RegisterPartyRoutes mounts the /v1/parties routes onto r. The caller applies
 // the authentication middleware (auth.NewRequireAuth) first.
+//
+// A client app (a handler constructed with a remote authorization host)
+// mounts only the reads: GET /{party_uuid}/profiles, /authn-policy and
+// /credential-authorizations. Every write (invite, managed users, policy,
+// authorizations, confinements) is the authorization host's and is not
+// mounted there: 404, or 405 where a mounted read shares the path.
 func RegisterPartyRoutes(r chi.Router, h *PartiesHandler) {
+	if h.remote != nil {
+		r.Get("/{party_uuid}/profiles", h.ListProfiles)
+		r.Get("/{party_uuid}/authn-policy", h.GetAuthnPolicy)
+		r.Get("/{party_uuid}/credential-authorizations", h.ListCredentialAuthorizations)
+		return
+	}
 	r.Get("/{party_uuid}/profiles", h.ListProfiles)
 	r.Post("/{party_uuid}/profiles", h.InviteProfile)
 	r.Post("/{party_uuid}/managed-users", h.CreateManagedUser)
@@ -59,8 +77,13 @@ func RegisterPartyRoutes(r chi.Router, h *PartiesHandler) {
 }
 
 // RegisterProfileRoutes mounts the /v1/profiles routes onto r. The caller
-// applies the authentication middleware (auth.NewRequireAuth) first.
+// applies the authentication middleware (auth.NewRequireAuth) first. Its only
+// route writes, so a client app (a handler constructed with a remote
+// authorization host) mounts nothing.
 func RegisterProfileRoutes(r chi.Router, h *PartiesHandler) {
+	if h.remote != nil {
+		return
+	}
 	r.Patch("/{uuid}", h.PatchProfile)
 }
 
