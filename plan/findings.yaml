@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Credentials read 500s under managed grants
-      id: OlOS
-      date: "2026-12-03"
-      tags:
-        - type:bug
-        - priority:high
-        - plan/phase:remote-routes-and-authorize-401
-        - effort:unspecified
-      text: GET /v1/principals/{uuid}/credentials answers 500 (SQLSTATE 42501) under the managed-app grant set. The query selects cred_password, cred_ssh_key and cred_api_key, which are not among the granted tables (users, user_identifiers, credential_kinds, credentials, cred_oidc, party_authn_policies, credential_party_authorizations). The remote restricted-role integration test grants those three SELECTs explicitly via remoteReadExtraTables. The grant-alignment work must either grant these tables to the managed-app role or gate the credentials read.
     - title: Composition roots need signature regen
       id: lYZX
       date: "2026-12-03"
@@ -107,4 +98,26 @@ closed:
         api/internal/integration/order_integration_test.go:78,84 are within
         the task's stated scope. Nothing needs to change and no decision is
         pending.
+      date: "2026-12-04"
+    - id: OlOS
+      title: Credentials read 500s under managed grants
+      disposition: dismissed
+      reason: |-
+        Already planned by 8/001 (Verify the mod_users Tables a Client App
+        Reads). Requirement 2 of that task runs the whole remote-mode surface,
+        including GET /v1/principals/{uuid}/credentials, under app-mfmanager's
+        managed-app SELECT set. Its validation says that if a route needs a
+        table outside that set, the agent stops and reports rather than
+        widening grants. That is exactly this gap. The code confirms the claim:
+        model/queries/credentials.sql reads cred_password; the restricted-role
+        test grants cred_password, cred_ssh_key and cred_api_key via
+        remoteReadExtraTables (api/internal/integration/remote_reads_integration_test.go:42);
+        and appRoleTables (definer_liveness_integration_test.go:98) omits them.
+        This is pre-existing and not a regression: the credentials read route
+        was mounted in every mode before phase 5. It fails closed with a
+        generic 500 and exposes no secret. Priority corrected from high to
+        medium because it blocks no later work in this plan. How to resolve
+        the gap (gate, project, or column-limited grant) is still undecided.
+        That decision is carried by the escalation on luh7 rather than a
+        second escalation here.
       date: "2026-12-04"
