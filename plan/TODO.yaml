@@ -61,7 +61,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-06-001
             commit:
                 - 08e7539d
-            merge: null
+            merge: 196f468f60e635a44e2a7212b13d079f792f1a7b
         - number: 2
           slug: refuse-direct-sign-in-client-apps
           title: Refuse Direct Sign-In for Registered Client Apps
