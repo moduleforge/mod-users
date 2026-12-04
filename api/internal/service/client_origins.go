@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	coredb "github.com/moduleforge/core-model/db"
 	"github.com/moduleforge/mod-users/api/internal/config"
@@ -53,7 +54,9 @@ var ErrClientAppUnknown = invalidField("app", "users.app_unknown", "unknown app"
 // caller's transaction and returns the registration. origin is validated with
 // the CORS_ORIGINS origin parser and the registry's schema format and stored
 // normalized (lowercase, no trailing slash). Registering an origin the app
-// already has is a no-op that returns the existing row. An unknown or archived
+// already has is a no-op that returns the existing row. A new registration
+// revokes the app's live direct (non-delegated) sessions with the reason
+// admin, in the same transaction. An unknown or archived
 // app is ErrClientAppUnknown; an invalid origin is ErrClientOriginInvalid.
 func (s *AppClientOriginService) RegisterOriginInTx(ctx context.Context, tx pgx.Tx, appSlug, origin string) (ClientOrigin, error) {
 	normalized, problem := config.ParseClientOrigin(origin)
@@ -93,6 +96,14 @@ func (s *AppClientOriginService) RegisterOriginInTx(ctx context.Context, tx pgx.
 	}
 	if err := sp.Commit(ctx); err != nil {
 		return ClientOrigin{}, fmt.Errorf("client origins: release savepoint: %w", err)
+	}
+	// An app with a registered origin is a client app and signs in only through
+	// delegation: end its direct sessions in this transaction so every session
+	// carrying its audience is a delegated child of a host session.
+	if _, err := usersdb.New(tx).RevokeDirectSessionsOfApp(ctx, usersdb.RevokeDirectSessionsOfAppParams{
+		AppID: pgtype.Int8{Int64: app.ID, Valid: true}, RevokeReason: pgtype.Text{String: SessionRevokeAdmin, Valid: true},
+	}); err != nil {
+		return ClientOrigin{}, fmt.Errorf("client origins: end direct sessions: %w", err)
 	}
 	return toClientOrigin(row, app.Slug), nil
 }

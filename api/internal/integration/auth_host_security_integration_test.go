@@ -376,6 +376,24 @@ SELECT c.id FROM mod_users.credentials c WHERE c.principal_id = $1 AND c.kind = 
 		}
 	})
 
+	t.Run("registering an origin ends the app's live direct sessions", func(t *testing.T) {
+		slug := uniq("later-client-")
+		env.seedApp(t, slug, false)
+		a := env.register(t)
+		direct := env.loginRaw(t, a.Email, a.Password, map[string]string{"app": slug}).wantStatus(t, http.StatusOK).tok(t)
+		env.do(t, http.MethodGet, "/v1/session", direct.access(), nil).wantStatus(t, http.StatusOK)
+
+		env.registerOrigins(t, slug, "https://"+slug+".example.test")
+
+		r := env.do(t, http.MethodPost, "/v1/auth/token", "", refreshReq(direct))
+		r.wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
+		r.wantNoTokens(t, "refresh of a direct session after the app became a client app")
+		env.do(t, http.MethodGet, "/v1/session", direct.access(), nil).wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
+
+		// Registering the same origin again changes nothing.
+		env.registerOrigins(t, slug, "https://"+slug+".example.test")
+	})
+
 	t.Run("OIDC sign-in carries no app: a host-audience session", func(t *testing.T) {
 		pid := env.addProvider(t, config.Provider{JITMode: config.JITModeBYO})
 		env.idpReturns(t, idpIdentity(uniq("direct")+"@example.test", true), auth.StatePayload{})
