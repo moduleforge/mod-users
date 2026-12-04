@@ -25,3 +25,7 @@ The work targets the plan branch plan/auth-host-hardening-decisions and lands th
 
 - Finding `qJ8t` in this plan's plan/findings.yaml: the handoff API description does not state the general single-use rule for handoff codes.
 - Finding `2LDw` in this plan's plan/findings.yaml: the handoff API surface does not describe the `users.profile_unavailable` refusal for a delegated code without a usable profile.
+
+## Status
+
+succeeded, 2026-12-03. Single-use rule and the profile_unavailable refusal stated in api/openapi.yaml and api/internal/handlers/auth/token.go. Validation: banned-word grep empty; make build.api and make lint pass.

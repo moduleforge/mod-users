@@ -116,10 +116,14 @@ type handoffRequest struct {
 // callback redirect (#handoff=<code>, a host session) or from POST
 // /v1/session/authorize (#code=<code>, a delegated child session of a client
 // app). The request must carry the verifier whose challenge the browser
-// committed to; a missing verifier is 400 and leaves the code alone, and a
-// spent, expired or unknown code or a wrong verifier is 401
-// users.invalid_credentials (a wrong verifier spends the code: one verifier
-// attempt per code).
+// committed to; a missing verifier is 400, is refused before the code is read
+// and leaves the code alone, and a spent, expired or unknown code or a wrong
+// verifier is 401 users.invalid_credentials. Every redemption that reaches a
+// matching code spends it, whatever the outcome: a wrong verifier, a revoked
+// session or parent (users.session_revoked), a refused profile or app gate
+// (users.profile_unavailable), a step-up demand, or success. Only an internal
+// error leaves the code usable. A delegated code without a usable profile is
+// refused with users.profile_unavailable.
 func (h *Handler) Handoff(w http.ResponseWriter, r *http.Request) {
 	var req handoffRequest
 	if !server.Decode(w, r, &req) {
