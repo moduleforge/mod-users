@@ -200,7 +200,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-10-003
             commit:
                 - e9e204c1
-            merge: null
+            merge: 73a2f94a25a359abec2fe1e38d530a3e17c1035d
         - number: 4
           slug: state-handoff-single-use-rule-api-surface
           title: State the Handoff Single-Use Rule in the OpenAPI Description and Handler Comment
