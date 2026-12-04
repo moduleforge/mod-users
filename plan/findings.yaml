@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: Dangling forward links into docs/mf-standard…
-      id: eJhj
-      date: "2026-12-04"
-      tags:
-        - type:documentation
-        - plan/phase:client-app-grants-and-docs
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: README.md
-        lines: 33, 71, 106-120 (links to ./docs/mf-standards/...)
-        severity: minor
-        confidence: medium
-        concerns: documentation
-        description:
-          Dangling forward links into docs/mf-standards: README.md (building-applications.md#first-time-setup, architecture/auth-host-design.md); AGENTS.md (building-common.md, architecture/http-error-precedence.md); docs/architecture.md (../mf-standards/architecture.md, architecture/auth-host-design.md, architecture/db-considerations.md); docs/architecture/sessions-and-tokens.md (auth-host-design.md, auth-host-design.md#host-cookie); docs/mod-users-spec.md (architecture.md, building-applications.md, auth-host-design.md, api-response-design.md, authorization-design.md); docs/consumer-upgrade-notes.md (auth-host-design.md); model/README.md (db-considerations.md). docs/mf-standards exists in the worktree but is an empty directory (not populated), so every target is missing.
-        recommendation:
-          Populate docs/mf-standards (it is an external standards checkout) in the environment, or if it is untracked by design, note that these links resolve only with the checkout present.
     - title: appRoleTables (the grant set the tests treat…
       id: BEjL
       date: "2026-12-04"
@@ -446,4 +427,9 @@ closed:
       title: api/server/CLAUDE.md is a project doc not re…
       disposition: promoted
       ref: ZBxp
+      date: "2026-12-04"
+    - id: eJhj
+      title: Dangling forward links into docs/mf-standard…
+      disposition: promoted
+      ref: eJhj
       date: "2026-12-04"
