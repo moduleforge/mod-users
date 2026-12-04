@@ -1,0 +1,12 @@
+version: 2
+items:
+    - title: Out-of-scope constructor edits in handlers
+      id: Zr6Y
+      date: "2026-12-03"
+      tags:
+        - type:ambiguity
+        - plan/phase:remote-routes-and-authorize-401
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Task 001 edited two files outside its listed scope: api/internal/handlers/oidc_config_order_test.go and api/internal/integration/order_integration_test.go. Each change is a one-line constructor call update forced by the new handler signatures. The api/internal/handlers/ directory root was not in the task''s scope list. The manager should confirm the scope list is updated or the edits accepted.'
+closed: []
