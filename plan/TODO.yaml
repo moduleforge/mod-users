@@ -258,7 +258,8 @@ phases:
             - zAeq
           git:
             branch: plan/auth-host-hardening-decisions-11-002
-            commit: []
+            commit:
+                - 36ead982
             merge: null
         - number: 3
           slug: ipv6-prefix-limiter-key
