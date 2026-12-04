@@ -398,9 +398,10 @@ type Querier interface {
 	// Add a factor, or re-verify it (step-up). MF101 when the credential belongs to
 	// another principal.
 	UpsertSessionFactor(ctx context.Context, arg UpsertSessionFactorParams) (SessionFactor, error)
-	// Atomic rotation step: marks a live, unused token used. No row means the
-	// token is already used (reuse), expired, or unknown; the caller then looks it
-	// up with GetRefreshTokenByHash to tell the cases apart.
+	// Atomic rotation step: marks a live, unused token used. The caller reads the
+	// token with GetRefreshTokenByHash first, so no row here means the token
+	// expired after that read or a concurrent refresh used it first; the caller
+	// tells the two apart from the row it already holds.
 	UseRefreshToken(ctx context.Context, tokenHash string) (SessionRefreshToken, error)
 	UserHasVerifiedEmail(ctx context.Context, userID int64) (bool, error)
 }
