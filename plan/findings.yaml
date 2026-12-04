@@ -9,47 +9,6 @@ items:
         - priority:medium
         - effort:small
       text: 'SessionService.ExchangeHandoff (api/internal/service/session_flows.go) spends a login_handoff code on every redemption that reaches a matching code, whatever the outcome (wrong verifier, code with no session, dead session or dead delegated parent, ErrAppLoginNotGranted, ProfileUnavailable, the app gate''s step-up action, success), and rolls the consumption back only on an internal error; a refusal commits nothing but the consumption. The durable docs state only that a failed verifier and a profile refusal spend the code: docs/architecture/sessions-and-tokens.md ("The OIDC handoff code" step 4 and "Delegated child sessions" Creation), docs/mod-users-spec.md (POST /v1/auth/handoff bullet, "Delegated sessions and the authorization host", "Handoff code binding"), and the Handoff handler doc comment in api/internal/handlers/auth/token.go. They should state the full single-use rule.'
-    - title: DelegateInTx binds the login_handoff challen…
-      id: HGhT
-      date: "2026-12-04"
-      tags:
-        - type:security
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:high
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/service/delegation.go
-        lines: 204-212
-        severity: minor
-        confidence: medium
-        concerns: correctness
-        description:
-          DelegateInTx binds the login_handoff challenge to a profile only when
-          gateDelegation returns a non-nil actor. gateDelegation returns (nil, nil)
-          when the child has views but none is available and the invite-only
-          all-gate-locked refusal does not apply (for example every profile is
-          suspended, on a cookie-authenticated authorize). The code is then issued
-          with profile_id NULL, and ExchangeHandoff's landHandoff
-          (api/internal/service/session_flows.go lines 505-520) treats a profile-less
-          code as an OIDC code and runs the landing chain for the delegated child. If
-          a profile becomes available within the code's 60 second life, the
-          redeemed child token lands on a profile the user was never shown or
-          confirmed, which is the landing-chain fallback the delegated-handoff rule
-          forbids (the baseline column comment on auth_challenges.profile_id names
-          this exact risk for a NULL profile). api/openapi.yaml (POST
-          /v1/auth/handoff) and docs/architecture/sessions-and-tokens.md also state
-          that only an OIDC sign-in code carries no profile, which is not true for
-          this case. Reachability is narrow (the bearer path almost always yields a
-          profile), hence minor.
-        recommendation:
-          Make a profile-less delegated code never land by the chain: in landHandoff,
-          when profileID == 0 and the session is a delegated child
-          (sess.ParentSessionID.Valid), return ProfileUnavailable("not_held") as a
-          spend-and-refuse refusal (or alternatively refuse the delegation in
-          gateDelegation when no actor exists). Add an integration case: authorize
-          with no available profile, make a profile available, redeem, expect 401
-          users.profile_unavailable and a spent code.
     - title: The grant-removed redemption steps in TestSe…
       id: 2uRH
       date: "2026-12-04"
@@ -424,4 +383,24 @@ closed:
       title: The auth_challenges row in the data model ta…
       disposition: dismissed
       reason: Already planned as 9/001. Its files-to-review list names "docs/architecture.md (Data model, including the auth_challenges row ...)" and "the login_handoff challenge's profile column". Reclassified from conflict to documentation drift.
+      date: "2026-12-04"
+    - id: HGhT
+      title: DelegateInTx binds the login_handoff challen…
+      disposition: dismissed
+      reason: |-
+        Already fixed by phase-10 task 001 (commit 396bf5f2). landHandoff in
+        api/internal/service/session_flows.go (after the profile-bound branch,
+        ~line 508) now returns ProfileUnavailable("not_held") as a spend-and-refuse
+        refusal when profileID == 0 and sess.ParentSessionID.Valid, so the landing
+        chain never runs for a delegated child. Pinned by the integration subtest
+        "delegated code with no bound profile: refused as not held, never landed
+        by the chain" in TestSecurityMatrix_Codes
+        (api/internal/integration/auth_host_security_integration_test.go): it
+        suspends the only profile, authorizes (asserting profile_id IS NULL),
+        reactivates the profile, and asserts 401 users.profile_unavailable/not_held,
+        no tokens, a spent code, and invalid_credentials on retry. The doc claim
+        the finding flags is corrected in docs/architecture/sessions-and-tokens.md
+        (Creation paragraph: a delegated code with no profile is refused, only an
+        OIDC code lands by the chain) and the Handoff handler comment; the
+        OpenAPI text no longer claims a delegated code can land by the chain.
       date: "2026-12-04"
