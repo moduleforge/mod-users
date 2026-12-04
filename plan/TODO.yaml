@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 2
-    tasks_added: 6
+    tasks_added: 7
 phases:
     - number: 4
       slug: upstream-pins
@@ -226,7 +226,7 @@ phases:
       title: Remediation Round 2
       kind: remediation
       security_review: required
-      tasks_added: 2
+      tasks_added: 3
       remediates_phase: 7
       tasks:
         - number: 1
@@ -251,6 +251,21 @@ phases:
           tier: sonnet-med
           findings:
             - zAeq
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 3
+          slug: ipv6-prefix-limiter-key
+          title: Key Per-Client-IP Limits on the IPv6 /64 Prefix
+          path: phase-11-remediation-02/003-ipv6-prefix-limiter-key.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - sMm6
+            - gXCm
+            - ZEDe
+            - aakW
           git:
             branch: null
             commit: []
