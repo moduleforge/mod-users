@@ -178,13 +178,14 @@ phases:
           slug: end-direct-sessions-on-origin-registration
           title: End Direct Sessions of an App When It Becomes a Registered Client App
           path: phase-10-remediation-01/002-end-direct-sessions-on-origin-registration.md
-          done: false
+          done: true
           tier: sonnet-high
           findings:
             - CLqL
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-10-002
+            commit:
+                - dafe127e
             merge: null
         - number: 3
           slug: pin-step-up-redemption-spend
