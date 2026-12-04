@@ -111,18 +111,10 @@ items:
         confidence: medium
         concerns: correctness
         description:
-          The project standard (docs-mf-standards/architecture/api-response-design.md, "Retry-After") describes
-          apiresp.RateLimited(retryAfter, window) with the clamp applied in the writer's retryAfterSeconds
-          against the refusing limiter's window. The mod-core the module builds against (replace ../../mod-core/api,
-          apiresp/ratelimited.go) still has the one-argument RateLimited(retryAfter) and rounds up with a minimum of 1
-          but has no upper clamp. The clamp to [1s, window] is therefore done by the producer (windowLimiter.allow),
-          as the intent states. Behavior conforms in effect (integer seconds, [1, window], absent for RateLimited(0),
-          only the own-IP or own-session limiter supplies the delay; per-code and per-lineage refusals pass 0). The
-          standard and the helper signature disagree, so a later mod-core move to the two-argument form will break
-          these call sites, and nothing in the handlers pins the window to the limiter that refused.
+          The project standard (docs-mf-standards/architecture/api-response-design.md, "Retry-After") describes apiresp.RateLimited(retryAfter, window) with the clamp in the writer. The mod-core the module builds against has the one-argument RateLimited(retryAfter) with no upper clamp, so the producer (windowLimiter.allow) clamps to [1s, window]. Behavior conforms in effect; the standard and the helper signature disagree, so a later mod-core move to the two-argument form will break these call sites.
         recommendation:
-          Note the divergence against the standard (or track the mod-core update) and, when mod-core adopts the
-          two-argument form, pass rateLimitWindow from the same limiter at all three call sites.
+          Settle which signature is authoritative; when mod-core adopts the two-argument form, pass the refusing limiter's window at all three call sites.
+        Open question (surfaced, internal escalation off): Which apiresp.RateLimited signature is authoritative, the standard's two-argument form or mod-core's one-argument form? Option A (recommended): amend the docs-mf-standards standard to the one-argument form, clamp owned by the producer (standards-repo change only). Option B: change mod-core to the two-argument form, clamp in the writer (mod-core API change, pin bump, mod-users call sites pass the window).
     - title: Refresh now calls GetRefreshTokenByHash befo…
       id: Jg6H
       date: "2026-12-04"
