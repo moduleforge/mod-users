@@ -164,7 +164,8 @@ phases:
           digest: Most of the model was already in the docs. Filled remaining gaps in the architecture doc (API tables, sign-in refusal paragraph, D20 and D25), the spec use cases, and rewrote the CORS Earlier versions section and the Documented exception wording in present tense.
           git:
             branch: plan/auth-host-hardening-decisions-09-001
-            commit: []
+            commit:
+                - 0146948e
             merge: null
     - number: 10
       slug: remediation-01
