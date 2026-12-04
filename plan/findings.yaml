@@ -18,6 +18,24 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: docs/mf-standards/architecture/auth-host-design.md (submodule, not edited) should state the login_handoff profile binding; its login_handoff binding bullet lists only session_id and binding_hash.
+    - title: Docs omit client-app sign-in refusal
+      id: hYDB
+      date: "2026-12-03"
+      tags:
+        - type:documentation
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: 'The durable docs do not state that a direct sign-in (POST /v1/auth/login, /v1/auth/email-code/verify, /v1/auth/register, /v1/auth/anonymous) naming a registered client app (an unarchived app with a mod_users.app_client_origins row) is refused with 403 `forbidden`, detail users.direct_sign_in_not_allowed (SessionService.ResolveSignInApp, and createSessionRow as defence in depth), so a client app''s session is always a delegated child of a host session. docs/architecture.md ("The invite-only app gate": "A session can be started for an app"), docs/architecture/sessions-and-tokens.md (sign-in and delegation sections) and docs/mod-users-spec.md ("App audiences") should say so. api/openapi.yaml already documents it.'
+    - title: WIP commit a4ba8b28 on plan/auth-host-hardeni
+      id: ZhDQ
+      date: "2026-12-04"
+      tags:
+        - type:ambiguity
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: 'WIP commit a4ba8b28 on plan/auth-host-hardening-decisions-06-002 has no Co-Authored-By trailer (required: Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>). Adding it needs a history rewrite, which the task agent may not perform; manager to decide (rewrite, squash on merge, or accept as-is). Final commit 9487b22f carries the correct trailer.'
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers

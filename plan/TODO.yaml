@@ -66,11 +66,13 @@ phases:
           slug: refuse-direct-sign-in-client-apps
           title: Refuse Direct Sign-In for Registered Client Apps
           path: phase-06-handoff-and-sign-in-hardening/002-refuse-direct-sign-in-client-apps.md
-          done: false
+          done: true
           tier: opus-med
+          digest: ResolveSignInApp refuses registered client apps with 403 forbidden / users.direct_sign_in_not_allowed at password, email-code, guest and register sign-in; createSessionRow is a second check. Security-matrix integration tests updated (client-audience tokens via authorize plus handoff) and a DirectSignIn refusal matrix added. Build, make test, make lint and integration suites on ephemeral postgres:16 passed.
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-06-002
+            commit:
+                - 9487b22f
             merge: null
         - number: 3
           slug: spend-code-on-refused-redemption
