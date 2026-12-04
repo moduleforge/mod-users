@@ -2,7 +2,7 @@ slug: auth-host-hardening-decisions
 version: 1
 title: ""
 remediation:
-    rounds: 1
+    rounds: 2
     tasks_added: 4
 phases:
     - number: 4
@@ -221,3 +221,9 @@ phases:
             commit:
                 - d5a4b3cd
             merge: 6f9c79fc1c78469a87e437e45c206f3cc668fbc3
+    - number: 11
+      slug: remediation-02
+      title: Remediation Round 2
+      kind: remediation
+      remediates_phase: 7
+      tasks: []
