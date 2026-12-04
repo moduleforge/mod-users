@@ -16,6 +16,10 @@ const (
 	CodeAppLoginNotGranted  = "users.app_login_not_granted"
 	CodeBYOIdentityDisabled = "users.byo_identity_disabled"
 
+	// CodeDirectSignInNotAllowed is the detail code (top-level `forbidden`)
+	// of a direct sign-in naming a registered client app.
+	CodeDirectSignInNotAllowed = "users.direct_sign_in_not_allowed"
+
 	// CodeImpersonationNotAllowed is the 403 of an impersonation that may not
 	// start or continue: nesting, one's own profile, a switch or fork inside an
 	// impersonation, a renew or end outside one.
@@ -77,6 +81,16 @@ var (
 	// platform does not allow bring-your-own identities
 	// (platform_settings.allow_byo_identity).
 	ErrBYOIdentityDisabled = &AuthError{Status: http.StatusForbidden, Code: CodeBYOIdentityDisabled, Message: "self-registration is disabled"}
+
+	// ErrDirectSignInNotAllowed refuses a direct sign-in (password, email
+	// code, guest, registration) and any session creation naming a registered
+	// client app: such an app signs in through its authorization host, so its
+	// sessions are always delegated children of a host session. 403
+	// `forbidden` with detail users.direct_sign_in_not_allowed.
+	ErrDirectSignInNotAllowed = &AuthError{
+		Status: http.StatusForbidden, Code: "forbidden", Message: "this app signs in through its authorization host",
+		Details: []apiresp.FieldError{{Field: "app", Code: CodeDirectSignInNotAllowed, Message: "this app signs in through its authorization host"}},
+	}
 
 	// ErrImpersonationNotAllowed is returned when an impersonation may not
 	// start (the caller's session is itself an impersonation, or the target

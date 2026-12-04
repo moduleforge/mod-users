@@ -10,6 +10,8 @@ package integration
 //	codes (replay, expiry, PKCE, parent revoked)            TestSecurityMatrix_Codes
 //	delegation sources (child, impersonation, dead host,
 //	  client audience)                                      TestSecurityMatrix_DelegationSources
+//	direct sign-in naming a client app (password, email
+//	  code, register, guest, session creation)              TestSecurityMatrix_DirectSignIn
 //	audience confusion                                      TestSecurityMatrix_AudienceConfusion
 //	client-credentials gate                                 TestSecurityMatrix_ClientCredentialsGate
 //	access gate (child requests, redemption)                TestSecurityMatrix_AccessGate
@@ -157,8 +159,13 @@ func TestSecurityMatrix_DelegationSources(t *testing.T) {
 	})
 
 	t.Run("token whose audience is a client app: refused", func(t *testing.T) {
-		direct := env.loginRaw(t, a.Email, a.Password, map[string]string{"app": c.slug}).wantStatus(t, http.StatusOK).tok(t)
-		r := env.authorize(t, direct.access(), authorizeReq(other.slug, "s"))
+		// A client-audience session exists only as a delegated child: a direct
+		// sign-in naming a client app is refused (TestSecurityMatrix_DirectSignIn).
+		clientTok := env.delegate(t, host.access(), c)
+		if cl := claimsOf(t, clientTok.access()); !audContains(cl["aud"], c.slug) {
+			t.Fatalf("aud = %v, want %s", cl["aud"], c.slug)
+		}
+		r := env.authorize(t, clientTok.access(), authorizeReq(other.slug, "s"))
 		r.wantError(t, http.StatusForbidden, "forbidden", "users.delegation_not_allowed")
 		r.wantNoTokens(t, "client audience source")
 	})
@@ -196,6 +203,146 @@ func TestSecurityMatrix_DelegationSources(t *testing.T) {
 SELECT count(*) FROM mod_users.sessions WHERE app_id = $1 AND parent_session_id IS NOT NULL`, other.id); n != 0 {
 		t.Errorf("refused sources created %d children of the other app", n)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// 2a. Direct sign-in naming a client app
+// ---------------------------------------------------------------------------
+
+// wantDirectSignInRefused requires the refusal of a direct sign-in naming a
+// registered client app: 403 forbidden users.direct_sign_in_not_allowed, no
+// tokens and no host cookie.
+func (r *resp) wantDirectSignInRefused(t *testing.T, what string) {
+	t.Helper()
+	r.wantError(t, http.StatusForbidden, "forbidden", svc.CodeDirectSignInNotAllowed)
+	r.wantNoTokens(t, what)
+	r.wantNoHostCookie(t, what)
+}
+
+// A registered client app signs in only through authorize and the handoff,
+// so its session is always a delegated child that a host logout ends. Every
+// direct sign-in naming it is refused before any credential work, on a host
+// that issues host cookies.
+func TestSecurityMatrix_DirectSignIn(t *testing.T) {
+	c := env.seedClient(t, false)
+	sessionsOfApp := func(t *testing.T) int64 {
+		t.Helper()
+		return env.scanInt64(t, "sessions of the client app", `SELECT count(*) FROM mod_users.sessions WHERE app_id = $1`, c.id)
+	}
+
+	t.Run("password login: refused", func(t *testing.T) {
+		a := env.register(t)
+		env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password, "app": c.slug}).
+			wantDirectSignInRefused(t, "password login")
+		// A wrong password is refused the same way: the app is checked first.
+		env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": "wrong-" + a.Password, "app": c.slug}).
+			wantDirectSignInRefused(t, "password login with a wrong password")
+		if n := sessionsOfApp(t); n != 0 {
+			t.Errorf("the refused login created %d sessions for the app", n)
+		}
+	})
+
+	t.Run("email-code verify: refused, and the code still redeems for a host sign-in", func(t *testing.T) {
+		a := env.register(t)
+		env.verifyRegisteredEmail(t, a)
+		seen := env.mail.count(a.Email)
+		env.do(t, http.MethodPost, "/v1/auth/email-code/request", "", map[string]string{"email": a.Email}).wantStatus(t, http.StatusNoContent)
+		code := env.mail.codeAfter(t, a.Email, seen)
+		env.hostSignIn(t, "/v1/auth/email-code/verify", map[string]string{"email": a.Email, "code": code, "app": c.slug}).
+			wantDirectSignInRefused(t, "email-code verify")
+		if n := sessionsOfApp(t); n != 0 {
+			t.Errorf("the refused code sign-in created %d sessions for the app", n)
+		}
+		// The code was neither consumed nor counted: it signs in to the host,
+		// which sets the host cookie (the control for the assertions above).
+		r := env.hostSignIn(t, "/v1/auth/email-code/verify", map[string]string{"email": a.Email, "code": code}).wantStatus(t, http.StatusOK)
+		tk := r.tok(t)
+		if cl := claimsOf(t, tk.access()); !audContains(cl["aud"], env.cfg.Auth.DefaultAudience) {
+			t.Errorf("aud = %v, want the host audience", cl["aud"])
+		}
+		if len(r.hostCookies()) != 2 {
+			t.Errorf("the host sign-in set no host cookie: %v", r.header.Values("Set-Cookie"))
+		}
+	})
+
+	t.Run("register: refused, and no user is created", func(t *testing.T) {
+		email := uniq("direct") + "@example.test"
+		env.hostSignIn(t, "/v1/auth/register", map[string]string{
+			"email": email, "password": testPassword, "given_name": "Test", "family_name": "User", "app": c.slug,
+		}).wantDirectSignInRefused(t, "register")
+		if n := env.scanInt64(t, "identifiers of the refused registration",
+			`SELECT count(*) FROM mod_users.user_identifiers WHERE kind = 'email' AND value_canon = $1`, strings.ToLower(email)); n != 0 {
+			t.Errorf("the refused registration created %d identifiers", n)
+		}
+		if env.mail.count(email) != 0 {
+			t.Error("the refused registration sent mail")
+		}
+		if n := sessionsOfApp(t); n != 0 {
+			t.Errorf("the refused registration created %d sessions for the app", n)
+		}
+	})
+
+	t.Run("guest sign-in: refused, new and returning", func(t *testing.T) {
+		newDevice := uniq("device")
+		env.hostSignIn(t, "/v1/auth/anonymous", map[string]string{"device_id": newDevice, "app": c.slug}).
+			wantDirectSignInRefused(t, "new guest")
+		if n := env.scanInt64(t, "guests of the refused device",
+			`SELECT count(*) FROM mod_users.cred_anon WHERE device_id = $1`, newDevice); n != 0 {
+			t.Errorf("the refused guest sign-in created %d guests", n)
+		}
+
+		deviceID := uniq("device")
+		var guest tokens
+		env.do(t, http.MethodPost, "/v1/auth/anonymous", "", map[string]string{"device_id": deviceID}).
+			wantStatus(t, http.StatusCreated).into(t, &guest)
+		env.hostSignIn(t, "/v1/auth/anonymous", map[string]string{"device_id": deviceID, "device_token": guest.DeviceToken, "app": c.slug}).
+			wantDirectSignInRefused(t, "returning guest")
+		if n := sessionsOfApp(t); n != 0 {
+			t.Errorf("the refused guest sign-ins created %d sessions for the app", n)
+		}
+	})
+
+	t.Run("session creation naming the app: refused (defence in depth)", func(t *testing.T) {
+		a := env.register(t)
+		principal := env.principalID(t, a.Email)
+		cred := env.scanInt64(t, "password credential", `
+SELECT c.id FROM mod_users.credentials c WHERE c.principal_id = $1 AND c.kind = 'password'`, principal)
+		in := svc.StartSessionInput{PrincipalID: principal, AppID: c.id, Factors: []svc.Factor{{CredentialID: cred}}}
+		for name, create := range map[string]func(tx pgx.Tx) error{
+			"StartSessionInTx": func(tx pgx.Tx) error {
+				_, err := env.sessions.StartSessionInTx(context.Background(), tx, in)
+				return err
+			},
+			"CreateSessionInTx": func(tx pgx.Tx) error {
+				_, err := env.sessions.CreateSessionInTx(context.Background(), tx, in)
+				return err
+			},
+		} {
+			err := pgx.BeginFunc(context.Background(), env.pool, create)
+			if !errors.Is(err, svc.ErrDirectSignInNotAllowed) {
+				t.Errorf("%s with the client app: err = %v, want ErrDirectSignInNotAllowed", name, err)
+			}
+		}
+		if n := sessionsOfApp(t); n != 0 {
+			t.Errorf("the refused session creation left %d sessions for the app", n)
+		}
+	})
+
+	t.Run("OIDC sign-in carries no app: a host-audience session", func(t *testing.T) {
+		pid := env.addProvider(t, config.Provider{JITMode: config.JITModeBYO})
+		env.idpReturns(t, idpIdentity(uniq("direct")+"@example.test", true), auth.StatePayload{})
+		status, frag, loc := env.callback(t, pid)
+		if status != http.StatusFound || frag.Get("handoff") == "" {
+			t.Fatalf("callback = %d %q", status, loc)
+		}
+		tk := env.hostSignIn(t, "/v1/auth/handoff", handoffBody(frag.Get("handoff"))).wantStatus(t, http.StatusOK).tok(t)
+		if cl := claimsOf(t, tk.access()); !audContains(cl["aud"], env.cfg.Auth.DefaultAudience) {
+			t.Errorf("aud = %v, want the host audience %s", cl["aud"], env.cfg.Auth.DefaultAudience)
+		}
+		if row := env.sessionRow(t, tk.Session.UUID); row.AppID.Valid || row.ParentSessionID.Valid {
+			t.Errorf("the OIDC session carries app %v, parent %v; want neither", row.AppID, row.ParentSessionID)
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -617,8 +764,12 @@ func TestSecurityMatrix_HostCookie(t *testing.T) {
 
 	t.Run("a session of another audience never gets a cookie", func(t *testing.T) {
 		a := env.register(t)
-		r := env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password, "app": c.slug}).wantStatus(t, http.StatusOK)
-		r.wantNoHostCookie(t, "a client-audience sign-in")
+		// An app with no registered origin is a valid sign-in target, and its
+		// audience is not the host's.
+		slug := uniq("sec-other-")
+		env.seedApp(t, slug, false)
+		r := env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password, "app": slug}).wantStatus(t, http.StatusOK)
+		r.wantNoHostCookie(t, "another audience's sign-in")
 	})
 }
 
