@@ -37,11 +37,13 @@ phases:
           slug: authorize-bearer-failure-unauthenticated
           title: Authorize Bearer Failure Answers 401 Unauthenticated
           path: phase-05-remote-routes-and-authorize-401/002-authorize-bearer-failure-unauthenticated.md
-          done: false
+          done: true
           tier: sonnet-med
+          digest: Authorize bearer verification failures (missing or malformed header, invalid, expired or wrong-audience token, not-live session, unavailable profile) now all answer 401 unauthenticated with no details. Logout and other session routes keep the shared codes. The classification lives in api/internal/auth. Unit and integration tests and the OpenAPI text are updated.
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-05-002
+            commit:
+                - 93f4edbe
             merge: null
     - number: 6
       slug: handoff-and-sign-in-hardening
