@@ -19,25 +19,6 @@ items:
           Lost-race versus expired is now decided in Go with s.now() against presented.ExpiresAt, while UseRefreshToken decides with the database now() (expires_at > now()). If the app clock lags the database clock, a token that the database already treats as expired but the app still sees as unexpired is classified as reuse, which revokes the whole session (refresh_reuse) instead of returning ErrSessionRevoked. Reachable only within the clock-skew window around expiry, and only for a holder of the token; impact is an unwanted session revocation, not an auth bypass. The reuse-before-limit ordering itself is correct: a spent token (UsedAt set) revokes before refreshLineageExhausted, and revokeSessionInTx is a no-op on an already revoked session, so replay is idempotent.
         recommendation:
           Make the tie-break use the same clock as the update, for example have UseRefreshToken's miss path re-read with the database clock, or treat the row as expired when the app clock is within a small skew margin of expires_at, so skew cannot turn an expiry into a reuse revocation.
-    - title: AUTH_TRUSTED_PROXIES is shipped as an empty…
-      id: tBi2
-      date: "2026-12-04"
-      tags:
-        - type:security
-        - plan/phase:remediation-02
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: deploy/k8s/base/configmap.yaml
-        lines: 698-702
-        severity: minor
-        confidence: medium
-        concerns: security
-        description:
-          AUTH_TRUSTED_PROXIES is shipped as an empty string in the k8s configmap and commented out in the Cloud Run manifest, so the manifests add no enforcement: a deployment applied as-is still keys every client on the proxy address, and the only change is a startup slog.Warn. Behind the proxy all clients then share one per-IP bucket on /v1/auth/token and /v1/auth/handoff, so a single client can exhaust it and lock out every other user (availability), and per-IP limiting gives no per-client protection. This is fail-open to global buckets, not a spoofing bypass; empty trusts no X-Forwarded-For, so XFF forgery is not possible. The parser also accepts broad prefixes such as 0.0.0.0/0, which would make the rightmost-untrusted walk meaningless; that is operator-controlled.
-        recommendation:
-          Consider failing startup in serverless and k8s when AUTH_TRUSTED_PROXIES is empty unless an explicit opt-out is set, or at least leave the value unset with a required placeholder so kustomize overlays must supply it. Optionally warn on prefixes of /0 to /8 for IPv4 and /0 to /16 for IPv6.
     - title: The shipped k8s configmap sets AUTH_TRUSTED_…
       id: DN7h
       date: "2026-12-04"
@@ -480,4 +461,9 @@ closed:
       title: When UseRefreshToken refuses a row read as u…
       disposition: promoted
       ref: gskd
+      date: "2026-12-04"
+    - id: tBi2
+      title: AUTH_TRUSTED_PROXIES is shipped as an empty…
+      disposition: promoted
+      ref: tBi2
       date: "2026-12-04"
