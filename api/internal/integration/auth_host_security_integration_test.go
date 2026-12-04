@@ -7,7 +7,8 @@ package integration
 // authentication middleware, token carrier and the host's CORS middleware.
 // Each case names the threat it covers.
 //
-//	codes (replay, expiry, PKCE, parent revoked; a refused
+//	codes (replay, expiry, PKCE, parent revoked, a delegated
+//	  code with no profile; a refused
 //	  redemption spends the code and mints nothing)         TestSecurityMatrix_Codes
 //	delegation sources (child, impersonation, dead host,
 //	  client audience)                                      TestSecurityMatrix_DelegationSources
@@ -150,6 +151,29 @@ func TestSecurityMatrix_Codes(t *testing.T) {
 		r := redeem(t, handoffBody(code))
 		r.wantError(t, http.StatusUnauthorized, "users.session_revoked", "")
 		r.wantNoTokens(t, "expired parent")
+	})
+
+	t.Run("delegated code with no bound profile: refused as not held, never landed by the chain", func(t *testing.T) {
+		a, cookie := env.registerHost(t)
+		personal := env.personalProfileID(t, env.principalID(t, a.Email))
+		// No profile is available when the delegation is authorized, so the code
+		// is issued with a NULL profile.
+		env.exec(t, "suspend personal profile", `UPDATE profiles SET status = 'suspended' WHERE entity_id = $1`, personal)
+		_, code, _ := env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), sameOrigin, cookie).redirect(t)
+		if n := env.scanInt64(t, "code without a profile", `
+SELECT count(*) FROM mod_users.auth_challenges WHERE code_hash = $1 AND profile_id IS NULL`, svc.HashToken(code)); n != 1 {
+			t.Fatalf("the delegated code is bound to a profile, want NULL")
+		}
+		// A profile becomes available before the redemption: the landing chain
+		// would land the child on it, a profile the user never confirmed.
+		env.exec(t, "reactivate personal profile", `UPDATE profiles SET status = 'active' WHERE entity_id = $1`, personal)
+		r := redeem(t, handoffBody(code))
+		r.wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "not_held")
+		r.wantNoTokens(t, "profile-less delegated code")
+		env.wantSpentAndUnminted(t, "profile-less delegated code", code)
+		r = redeem(t, handoffBody(code))
+		r.wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
+		r.wantNoTokens(t, "retry after a profile-less delegated code")
 	})
 }
 
