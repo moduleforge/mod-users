@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Confirm the 403 to 401 change for a redemptio
-      id: aTMv
-      date: "2026-12-04"
-      tags:
-        - type:ambiguity
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:unspecified
-        - effort:unspecified
-      text: Confirm the 403 to 401 change for a redemption refused by the login gate (now 401 users.profile_unavailable, detail app_login_not_granted; the two existing tests were updated).
     - title: docs/mf-standards/architecture/auth-host-desi
       id: MX8Z
       date: "2026-12-04"
@@ -504,4 +495,9 @@ closed:
       title: Defect assessment, not a regression. GET /v1…
       disposition: promoted
       ref: luh7
+      date: "2026-12-04"
+    - id: aTMv
+      title: Confirm the 403 to 401 change for a redemptio
+      disposition: dismissed
+      reason: 'Not actionable: the question is already settled by the user''s decision. A redemption whose host-token profile is unavailable or not admitted by the app gate is refused with ProfileUnavailable, the code is spent, and there is no fallback. A login-gate refusal of a profile-bound code is exactly the "not admitted" case, so 401 users.profile_unavailable (detail app_login_not_granted) is the decided behavior. The upstream contract says the same (docs-mf-standards architecture/auth-host-design.md "login_handoff binding"). The updated tests pin it.'
       date: "2026-12-04"
