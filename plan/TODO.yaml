@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 1
-    tasks_added: 3
+    tasks_added: 4
 phases:
     - number: 4
       slug: upstream-pins
@@ -156,7 +156,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 3
+      tasks_added: 4
       remediates_phase: 6
       tasks:
         - number: 1
@@ -193,6 +193,19 @@ phases:
           findings:
             - BAXe
             - 2uRH
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 4
+          slug: state-handoff-single-use-rule-api-surface
+          title: State the Handoff Single-Use Rule in the OpenAPI Description and Handler Comment
+          path: phase-10-remediation-01/004-state-handoff-single-use-rule-api-surface.md
+          done: false
+          tier: sonnet-low
+          findings:
+            - qJ8t
+            - 2LDw
           git:
             branch: null
             commit: []
