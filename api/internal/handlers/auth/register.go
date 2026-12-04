@@ -36,8 +36,9 @@ type registerRequest struct {
 // users.direct_sign_in_not_allowed when the app is a registered client app
 // (it signs in through its authorization host), then 403
 // users.byo_identity_disabled when platform_settings.allow_byo_identity is
-// off, then 409 users.identifier_taken. A refused app creates no user. NO_OIDC_ACCOUNTS governs OIDC just-in-time accounts
-// (the OIDC resolver), not local registration.
+// off, then 409 users.identifier_taken. A refused app creates no user.
+// NO_OIDC_ACCOUNTS governs OIDC just-in-time accounts (the OIDC resolver),
+// not local registration.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req registerRequest
 	if !server.Decode(w, r, &req) {

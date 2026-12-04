@@ -39,6 +39,13 @@ architectural_impact: true
 - [Code survey notes](../notes/code-survey.md#direct-sign-in-for-client-apps-d).
 - [Auth host design, Roles and Host selection](../../docs/mf-standards/architecture/auth-host-design.md#roles) — the decided rule (after the phase 4 bump).
 
+## Status
+
+- **Outcome:** succeeded (2026-12-03).
+- **Validation:** `make build.api`, `make test`, `make lint` pass; integration suites (`authz`, `config`, `integration`) pass on an ephemeral `postgres:16` container on a Docker-assigned port; the `users.direct_sign_in_not_allowed` grep finds the definition, openapi entries and tests; no `loginRaw` sign-in names a registered client app (remaining ones name apps seeded with no origin); the diff outside `plan/` touches only `api/internal/service/`, `api/internal/handlers/auth/`, `api/internal/integration/` and `api/openapi.yaml`.
+- **Affected files:** `api/internal/service/session_flows.go` (`ResolveSignInApp`, `refuseClientApp`; `ResolveApp` had no non-sign-in caller and was renamed), `api/internal/service/session_service.go` (`createSessionRow` refusal), `api/internal/service/session_errors.go`, `api/internal/service/sign_in_app_test.go`, `api/internal/handlers/auth/{login,emailcode,anonymous,register,oidc_flows}.go`, `api/openapi.yaml`, `api/internal/integration/{auth_host_security,delegation,host_cookie}_integration_test.go`.
+- **Notes:** the refusal case table entry is `TestSecurityMatrix_DirectSignIn`, which also pins the OIDC no-app session; the matrix's client-audience source and the other converted tests obtain client-audience tokens via `env.delegate`, and the host-cookie "other audience" checks sign in to an app with no registered origin.
+
 ## Checkpoint hints
 
 - After the resolver and every entry point use it, with unit tests.

@@ -327,10 +327,12 @@ func TestDelegation_OnlyAHostSessionCanAuthorize(t *testing.T) {
 		env.authorize(t, child.access(), authorizeReq(slug, "s")).
 			wantError(t, http.StatusForbidden, "forbidden", "users.delegation_not_allowed")
 	}
-	// A session signed in directly to a client app carries the client's
-	// audience and cannot authorize either.
-	direct := env.loginRaw(t, a.Email, a.Password, map[string]string{"app": c.slug}).wantStatus(t, http.StatusOK).tok(t)
-	env.authorize(t, direct.access(), authorizeReq(other.slug, "s")).
+	// A client-audience session is always a delegated child (a direct sign-in
+	// naming a client app is refused); a third app's child cannot authorize
+	// for the other app either.
+	third := env.seedClient(t, false)
+	thirdChild := env.delegate(t, host.access(), third)
+	env.authorize(t, thirdChild.access(), authorizeReq(other.slug, "s")).
 		wantError(t, http.StatusForbidden, "forbidden", "users.delegation_not_allowed")
 
 	// An impersonation cannot authorize.
