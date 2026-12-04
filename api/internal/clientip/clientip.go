@@ -9,6 +9,11 @@
 // own key by prepending addresses. A header that is absent, malformed where it
 // is read, or made up only of proxy addresses yields the peer.
 //
+// Per-client-IP limits key on LimitKey rather than on the exact address: an
+// IPv6 client is keyed by its /64 prefix, the usual end-site allocation, so a
+// client holding a /64 cannot take a fresh budget by rotating addresses within
+// it. An IPv4 address keys on itself.
+//
 // The resolver never rewrites r.RemoteAddr: the loopback-only setup-token
 // endpoint relies on it being the real peer.
 package clientip
@@ -48,6 +53,28 @@ func (res *Resolver) Resolve(r *http.Request) string {
 		return client.String()
 	}
 	return peer.String()
+}
+
+// LimitKey returns the key per-client-IP limits use for the client address r
+// resolves to: see the package-level LimitKey.
+func (res *Resolver) LimitKey(r *http.Request) string {
+	return LimitKey(res.Resolve(r))
+}
+
+// LimitKey maps a client address, as Resolve returns it, to its per-client-IP
+// limiter key. An IPv6 address maps to its /64 prefix ("2001:db8:1:2::/64");
+// an IPv4 address, an IPv4-mapped IPv6 address (unmapped) and a value that is
+// not an IP address (a non-TCP peer) map to themselves.
+func LimitKey(client string) string {
+	addr, err := netip.ParseAddr(client)
+	if err != nil {
+		return client
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
 }
 
 // trusted reports whether addr is a configured front-door proxy.
