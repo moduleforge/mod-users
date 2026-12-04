@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Docs omit client-app sign-in refusal
-      id: hYDB
-      date: "2026-12-03"
-      tags:
-        - type:documentation
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:unspecified
-        - effort:unspecified
-      text: 'The durable docs do not state that a direct sign-in (POST /v1/auth/login, /v1/auth/email-code/verify, /v1/auth/register, /v1/auth/anonymous) naming a registered client app (an unarchived app with a mod_users.app_client_origins row) is refused with 403 `forbidden`, detail users.direct_sign_in_not_allowed (SessionService.ResolveSignInApp, and createSessionRow as defence in depth), so a client app''s session is always a delegated child of a host session. docs/architecture.md ("The invite-only app gate": "A session can be started for an app"), docs/architecture/sessions-and-tokens.md (sign-in and delegation sections) and docs/mod-users-spec.md ("App audiences") should say so. api/openapi.yaml already documents it.'
     - title: WIP commit a4ba8b28 on plan/auth-host-hardeni
       id: ZhDQ
       date: "2026-12-04"
@@ -496,4 +487,9 @@ closed:
       title: docs/mf-standards/architecture/auth-host-desi
       disposition: dismissed
       reason: 'Already planned as 4/001 (bump-mf-standards-and-mod-core-pins). The submodule cannot be edited from this repo. The upstream docs-mf-standards main (commit 1ad1833) already states the binding at architecture/auth-host-design.md line 193: the login_handoff row "carries the profile the host token acts as", and a redemption is refused with no fallback. Task 4/001 bumps docs/mf-standards to upstream main, which brings that text in. In this worktree the submodule is uninitialized, so the stale text the finding quotes comes from the old pin.'
+      date: "2026-12-04"
+    - id: hYDB
+      title: Docs omit client-app sign-in refusal
+      disposition: dismissed
+      reason: Already planned as 8/002 and 9/001. Task 8/002 requires README "Auth host and client apps" to say that direct sign-in naming a client app is refused. It requires the spec's delegated-sessions bullet and sign-in entries to state "the refusal and its code", and sessions-and-tokens "Client contract" to say client-app sessions come only through authorize and handoff. Task 9/001 reviews docs/architecture.md (Authentication flow) and the spec for "the refusal of direct sign-in for client apps". It also confirms that sessions-and-tokens agrees with them.
       date: "2026-12-04"
