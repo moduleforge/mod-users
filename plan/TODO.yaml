@@ -29,7 +29,7 @@ phases:
           tier: sonnet-high
           digest: Principals, parties and profiles registrars now take the remote host and mount only their reads in remote mode. Facade, manifest, main.go, harness and openapi are updated, and unit, parity and restricted-role integration tests are added. The new restricted-role test exposed that the principal credentials read 500s under the managed-app grant set, and that is recorded as a finding.
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-05-001
             commit: []
             merge: null
         - number: 2
