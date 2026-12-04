@@ -10,16 +10,17 @@ package integration
 // child's parent clause), the Authenticator's liveness query and the
 // owning-party gate (directly and through access_row_permitted) evaluate for
 // it, while a direct read of mod_users.sessions is refused. The baseline
-// revokes EXECUTE on both DEFINER functions from PUBLIC, so the role reaches
-// them only through an explicit grant, and a role with USAGE on mod_users but
-// no such grant is refused.
+// revokes EXECUTE on every DEFINER function (the credential_safe_details
+// projection included) from PUBLIC, so the role reaches them only through an
+// explicit grant, and a role with USAGE on mod_users but no such grant is
+// refused.
 //
 //	restricted role: liveness, gate, row filter, parent revoked/expired   TestDefinerLiveness_RestrictedAppRole
 //	gate refuses a session whose principal does not hold the profile       TestDefinerLiveness_RestrictedAppRole
 //	gate refuses another principal's credential for the profile            TestDefinerLiveness_RestrictedAppRole
 //	gate refuses a revoked or expired session, or a child of an ended parent TestDefinerLiveness_RestrictedAppRole
 //	gate answers an impersonation only for its impersonated profile        TestDefinerLiveness_RestrictedAppRole
-//	USAGE without EXECUTE is refused on both DEFINER functions            TestDefinerLiveness_NoExecuteRefused
+//	USAGE without EXECUTE is refused on every DEFINER function            TestDefinerLiveness_NoExecuteRefused
 
 import (
 	"context"
@@ -91,23 +92,47 @@ func clientAppConfigFor(t *testing.T, slug, hostURL string) *config.Config {
 	return cfg
 }
 
-// appRoleTables are the mod_users tables a managed app's role may read. It
-// holds no grant on oidc_providers (a client app reads no provider row, so no
-// client secret) or app_client_origins (a client app decides its audience
-// without the client-origin registry).
+// appRoleTables are the mod_users tables a managed app's role may read: the
+// verified minimal set a client app's whole mounted surface needs (see
+// TestClientAppTableReads_MinimalSet). It holds no grant on either OIDC table
+// (a client app's OIDC boot state needs no database read, so no client
+// secret), app_client_origins (a client app decides its audience
+// without the client-origin registry), any session table, auth_challenges or
+// auth_signing_keys, and none of cred_password, cred_ssh_key and cred_api_key
+// (the credential lists read their safe columns through
+// mod_users.credential_safe_details).
 var appRoleTables = []string{
 	"users", "user_identifiers", "credential_kinds", "credentials", "cred_oidc",
 	"party_authn_policies", "credential_party_authorizations",
-	"oidc_config",
 }
 
 // definerEntryPoints are the mod_users functions a composing host grants
-// EXECUTE on to an application role: the two SECURITY DEFINER functions and
+// EXECUTE on to an application role: the three SECURITY DEFINER functions and
 // the INVOKER wrapper that calls the gate.
 var definerEntryPoints = []string{
 	"mod_users.session_liveness(UUID, UUID, UUID)",
 	"mod_users.owning_party_gate(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT)",
 	"mod_users.access_row_permitted(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT, BOOLEAN)",
+	credentialSafeDetailsFn,
+}
+
+// credentialSafeDetailsFn is the SECURITY DEFINER projection the credential
+// list routes read the per-kind safe columns through.
+const credentialSafeDetailsFn = "mod_users.credential_safe_details(BIGINT)"
+
+// restrictedGrants is the privilege set of a restricted managed-app role: the
+// mod_users tables it may SELECT and the functions it may EXECUTE. Every
+// restricted role also holds USAGE on mod_users and public, SELECT on every
+// public table and EXECUTE on the public functions.
+type restrictedGrants struct {
+	tables []string
+	execs  []string
+}
+
+// managedAppGrants is the verified managed-app grant set: appRoleTables plus
+// EXECUTE on definerEntryPoints.
+func managedAppGrants() restrictedGrants {
+	return restrictedGrants{tables: appRoleTables, execs: definerEntryPoints}
 }
 
 // newRestrictedAppPool creates a login role shaped like a managed app and
@@ -123,6 +148,19 @@ func newRestrictedAppPool(t *testing.T, grantExecute bool) *pgxpool.Pool {
 // newRestrictedAppPoolTraced is newRestrictedAppPool with tracer, when not
 // nil, observing every statement the pool runs.
 func newRestrictedAppPoolTraced(t *testing.T, grantExecute bool, tracer pgx.QueryTracer) *pgxpool.Pool {
+	t.Helper()
+	g := managedAppGrants()
+	if !grantExecute {
+		g.execs = nil
+	}
+	return newRestrictedAppPoolGrants(t, g, grantExecute, tracer)
+}
+
+// newRestrictedAppPoolGrants is newRestrictedAppPoolTraced with an explicit
+// privilege set. publicFuncs also grants EXECUTE on the public functions. The
+// pool's search_path is mod_mfmanager, public, as a managed app's: mod_users is
+// never on it, so every mod_users reference must be schema-qualified.
+func newRestrictedAppPoolGrants(t *testing.T, g restrictedGrants, publicFuncs bool, tracer pgx.QueryTracer) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
 	suffix := make([]byte, 8)
@@ -144,14 +182,14 @@ func newRestrictedAppPoolTraced(t *testing.T, grantExecute bool, tracer pgx.Quer
 		fmt.Sprintf(`GRANT USAGE ON SCHEMA mod_users, public TO %s`, ident),
 		fmt.Sprintf(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO %s`, ident),
 	}
-	if grantExecute {
+	if publicFuncs {
 		stmts = append(stmts, fmt.Sprintf(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO %s`, ident))
-		for _, fn := range definerEntryPoints {
-			// fn is a fixed signature from definerEntryPoints, never input.
-			stmts = append(stmts, fmt.Sprintf(`GRANT EXECUTE ON FUNCTION %s TO %s`, fn, ident))
-		}
 	}
-	for _, tbl := range appRoleTables {
+	for _, fn := range g.execs {
+		// fn is a fixed signature from definerEntryPoints, never input.
+		stmts = append(stmts, fmt.Sprintf(`GRANT EXECUTE ON FUNCTION %s TO %s`, fn, ident))
+	}
+	for _, tbl := range g.tables {
 		stmts = append(stmts, fmt.Sprintf(`GRANT SELECT ON mod_users.%s TO %s`, pgx.Identifier{tbl}.Sanitize(), ident))
 	}
 	t.Cleanup(func() {
@@ -170,7 +208,8 @@ func newRestrictedAppPoolTraced(t *testing.T, grantExecute bool, tracer pgx.Quer
 		}
 	}
 
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", role, password, resolveHost(), resolvePort(), integDB)
+	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable&options=-c%%20search_path%%3Dmod_mfmanager%%2Cpublic",
+		role, password, resolveHost(), resolvePort(), integDB)
 	poolCfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatalf("parse restricted pool DSN: %v", err)
@@ -562,6 +601,7 @@ func TestDefinerLiveness_NoExecuteRefused(t *testing.T) {
 		{"session_liveness", `SELECT status FROM mod_users.session_liveness(gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`},
 		{"owning_party_gate", `SELECT mod_users.owning_party_gate(1, 1, 0, NULL, 1)::text`},
 		{"access_row_permitted", `SELECT mod_users.access_row_permitted(1, 1, 1, 1, 0, false)::text`},
+		{"credential_safe_details", `SELECT mod_users.credential_safe_details(1)::text`},
 	} {
 		var out *string
 		err := app.QueryRow(ctx, q.sql).Scan(&out)

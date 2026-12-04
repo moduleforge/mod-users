@@ -21,39 +21,20 @@ package integration
 //	every host-only write                                      404 (405 on a path whose read is mounted), never 500
 //
 // The restricted role of newClientApp holds SELECT on every public table, the
-// mod_users tables in appRoleTables (the managed-app grant set plus
-// oidc_config) and EXECUTE on the definer entry points. The principal
-// credentials list also selects cred_password, cred_ssh_key and cred_api_key,
-// which the managed-app grant set does not include; the test grants the role
-// those three SELECTs (remoteReadExtraTables).
+// mod_users tables in appRoleTables (the managed-app grant set) and EXECUTE on
+// the definer entry points, credential_safe_details among them. It holds no
+// SELECT on cred_password, cred_ssh_key or cred_api_key: the principal
+// credentials list reads their safe columns through that projection.
 
 import (
-	"context"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 )
-
-// remoteReadExtraTables are the mod_users tables the mounted reads select
-// beyond the managed-app grant set.
-var remoteReadExtraTables = []string{"cred_password", "cred_ssh_key", "cred_api_key"}
 
 func TestRemoteReads_RestrictedRole(t *testing.T) {
 	host := newHostInstance(t)
 	app := newClientApp(t, host.url())
-
-	// The principal credentials list reads the credential-kind tables beyond
-	// the managed-app grant set; the role gets exactly those SELECTs here.
-	var role string
-	if err := app.st.pool.QueryRow(context.Background(), `SELECT current_user`).Scan(&role); err != nil {
-		t.Fatalf("restricted role: %v", err)
-	}
-	for _, tbl := range remoteReadExtraTables {
-		env.exec(t, "grant "+tbl, fmt.Sprintf(`GRANT SELECT ON mod_users.%s TO %s`, pgx.Identifier{tbl}.Sanitize(), pgx.Identifier{role}.Sanitize()))
-	}
 
 	// The reader administers a party (an owned-scope manage grant on it), so
 	// every read below is permitted; the refusal under test is the router's and

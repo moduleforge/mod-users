@@ -214,14 +214,6 @@ WHERE k.fingerprint_sha256 = $1
   AND k.active
   AND (c.expires_at IS NULL OR c.expires_at > now());
 
--- name: ListSSHKeysByPrincipal :many
--- Active keys only; revoked keys stay in ListCredentialsByPrincipal.
-SELECT sqlc.embed(c), k.key_type, k.public_key, k.fingerprint_sha256
-FROM mod_users.cred_ssh_key k
-JOIN mod_users.credentials c ON c.id = k.credential_id
-WHERE c.principal_id = $1 AND k.active
-ORDER BY c.id;
-
 -- ---------------------------------------------------------------------------
 -- api_key
 -- ---------------------------------------------------------------------------
@@ -240,12 +232,13 @@ WHERE k.client_id = $1
   AND c.revoked_at IS NULL
   AND (c.expires_at IS NULL OR c.expires_at > now());
 
--- name: ListAPIKeysByPrincipal :many
-SELECT sqlc.embed(c), k.client_id
-FROM mod_users.cred_api_key k
-JOIN mod_users.credentials c ON c.id = k.credential_id
-WHERE c.principal_id = $1 AND c.revoked_at IS NULL
-ORDER BY c.id;
+-- name: CredentialSafeDetails :one
+-- A JSON array of the non-secret per-kind columns of a principal's active
+-- passwords, active ssh keys and unrevoked api keys (never a hash), ordered by
+-- credential id. It goes through the SECURITY DEFINER function so a restricted
+-- application role needs no SELECT on cred_password, cred_ssh_key or
+-- cred_api_key.
+SELECT mod_users.credential_safe_details(@principal_id::bigint)::jsonb AS details;
 
 -- ---------------------------------------------------------------------------
 -- anon

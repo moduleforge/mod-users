@@ -27,3 +27,31 @@ Establish, with restricted-role integration evidence, exactly which `mod_users` 
 
 - [Code survey notes](../notes/code-survey.md#client-app-grants-g).
 - app-mfmanager `api/pgownership/moduleschema.go` and `docs/architecture/managed-app-foundation-access.md` (sibling repo) — the provisioned grant set.
+
+## Status
+
+Outcome: succeeded (2026-12-04). `make build.api`, `make test`, `make lint` pass; `./internal/authz/...`, `./internal/config/...` and `./internal/integration/...` pass on an ephemeral postgres:16 container. `ls model/migrations/sql/` lists only `0100_baseline.sql`; `sqlc generate` leaves no diff after commit; the grep for the OIDC tables in the definer-liveness test finds nothing.
+
+Production change (requirement 6): `mod_users.credential_safe_details(BIGINT) RETURNS JSONB`, a SECURITY DEFINER function in `model/migrations/sql/0100_baseline.sql` (pinned search_path, EXECUTE revoked from PUBLIC), returns the non-secret per-kind columns (password identifier_id, ssh key_type/public_key/fingerprint, api client_id) of a principal's active passwords, active ssh keys and unrevoked api keys. Chosen over column grants because the baseline issues no GRANT. It returns JSONB because sqlc cannot generate typed rows for a set-returning function. `model/queries/credentials.sql` replaces `ListSSHKeysByPrincipal` and `ListAPIKeysByPrincipal` with `CredentialSafeDetails`; `CredentialService.List` (`api/internal/service/credential_service.go`) decodes it. `GET /v1/principals/{uuid}/credentials` and `GET /v1/me/credentials` share that list; host-mode bodies are unchanged (asserted equal to the client app's body).
+
+Evidence (restricted role, search_path mod_mfmanager,public, tests in `api/internal/integration/client_app_table_reads_integration_test.go`). Verified managed-app grants:
+
+- `SELECT` on mod_users: `users`, `user_identifiers`, `credentials`, `cred_oidc`, `party_authn_policies`, `credential_party_authorizations`, plus `credential_kinds` (granted by app-mfmanager, but no mounted call reads it: withholding it breaks nothing).
+- `EXECUTE` on `mod_users.session_liveness(UUID, UUID, UUID)`, `mod_users.owning_party_gate(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT)`, `mod_users.access_row_permitted(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT, BOOLEAN)` and the new `mod_users.credential_safe_details(BIGINT)`.
+- No `SELECT` on `cred_password`, `cred_ssh_key`, `cred_api_key`, `oidc_config`, `oidc_providers`, `app_client_origins`, any session table, `auth_challenges`, `auth_signing_keys`, `host_session_cookies`, `cred_email_otp`, `cred_anon` (asserted 42501).
+
+Table to calls that break (42501 on that table) when it alone is withheld:
+
+- `users`: authenticator liveness path, `GET /v1/me/`, `/v1/me/identifiers`, `/v1/me/credentials`, `GET /v1/principals`, `/v1/principals/{uuid}`, `/v1/principals/{uuid}/credentials`, `/v1/parties/{party_uuid}/profiles`, `/authn-policy`, `/credential-authorizations`.
+- `user_identifiers`: the same ten calls.
+- `credentials`: `GET /v1/me/credentials`, `GET /v1/principals/{uuid}/credentials`, `GET /v1/parties/{party_uuid}/credential-authorizations`.
+- `cred_oidc`: `GET /v1/me/credentials`, `GET /v1/principals/{uuid}/credentials`.
+- `party_authn_policies`: `GET /v1/parties/{party_uuid}/authn-policy`.
+- `credential_party_authorizations`: `GET /v1/parties/{party_uuid}/credential-authorizations`.
+- `credential_kinds`: none.
+- EXECUTE on `credential_safe_details`: `GET /v1/me/credentials`, `GET /v1/principals/{uuid}/credentials`.
+- `GET /v1/auth/host` and the remote OIDC boot refresh need no mod_users table.
+
+Test role sets aligned: `appRoleTables` no longer lists `oidc_config`; `definerEntryPoints` includes `credential_safe_details`; every restricted pool connects with `options=-c search_path=mod_mfmanager,public`; `remote_reads_integration_test.go` no longer grants the three secret tables; `remote_boot_integration_test.go` is unchanged.
+
+Docs left for the docs tasks: durable docs still describe two DEFINER functions and say a client app needs no mod_users SELECT.

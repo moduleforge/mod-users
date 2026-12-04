@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -899,15 +900,6 @@ func (s *CredentialService) List(ctx context.Context, principalID int64, include
 		return out, nil
 	}
 
-	passwords, err := s.q.ListActivePasswordsByPrincipal(ctx, principalID)
-	if err != nil {
-		return nil, fmt.Errorf("credentials: list passwords: %w", err)
-	}
-	for _, p := range passwords {
-		if i, ok := index[p.Credential.ID]; ok {
-			out[i].IdentifierID = p.IdentifierID.Int64
-		}
-	}
 	oidc, err := s.q.ListActiveOIDCByPrincipal(ctx, principalID)
 	if err != nil {
 		return nil, fmt.Errorf("credentials: list oidc: %w", err)
@@ -918,22 +910,43 @@ func (s *CredentialService) List(ctx context.Context, principalID int64, include
 			out[i].EmailAtLink = o.EmailAtLink.String
 		}
 	}
-	keys, err := s.q.ListSSHKeysByPrincipal(ctx, principalID)
+	// The password, ssh key and api key detail columns come through the
+	// SECURITY DEFINER projection, which selects no hash or secret, so a
+	// restricted application role reads them without any grant on those tables.
+	raw, err := s.q.CredentialSafeDetails(ctx, principalID)
 	if err != nil {
-		return nil, fmt.Errorf("credentials: list ssh keys: %w", err)
+		return nil, fmt.Errorf("credentials: list credential details: %w", err)
 	}
-	for _, k := range keys {
-		if i, ok := index[k.Credential.ID]; ok {
-			out[i].KeyType, out[i].PublicKey, out[i].Fingerprint = k.KeyType, k.PublicKey, k.FingerprintSha256
+	var details []struct {
+		CredentialID      int64   `json:"credential_id"`
+		IdentifierID      *int64  `json:"identifier_id"`
+		KeyType           *string `json:"key_type"`
+		PublicKey         *string `json:"public_key"`
+		FingerprintSha256 *string `json:"fingerprint_sha256"`
+		ClientID          *string `json:"client_id"`
+	}
+	if err := json.Unmarshal(raw, &details); err != nil {
+		return nil, fmt.Errorf("credentials: decode credential details: %w", err)
+	}
+	for _, d := range details {
+		i, ok := index[d.CredentialID]
+		if !ok {
+			continue
 		}
-	}
-	apiKeys, err := s.q.ListAPIKeysByPrincipal(ctx, principalID)
-	if err != nil {
-		return nil, fmt.Errorf("credentials: list api keys: %w", err)
-	}
-	for _, k := range apiKeys {
-		if i, ok := index[k.Credential.ID]; ok {
-			out[i].ClientID = k.ClientID
+		if d.IdentifierID != nil {
+			out[i].IdentifierID = *d.IdentifierID
+		}
+		if d.KeyType != nil {
+			out[i].KeyType = *d.KeyType
+		}
+		if d.PublicKey != nil {
+			out[i].PublicKey = *d.PublicKey
+		}
+		if d.FingerprintSha256 != nil {
+			out[i].Fingerprint = *d.FingerprintSha256
+		}
+		if d.ClientID != nil {
+			out[i].ClientID = *d.ClientID
 		}
 	}
 	return out, nil

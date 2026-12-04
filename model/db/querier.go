@@ -166,6 +166,12 @@ type Querier interface {
 	//      'provider_required', or 'acr_too_low';
 	//   5. 'not_held' for an unknown credential.
 	CredentialProfileAvailability(ctx context.Context, arg CredentialProfileAvailabilityParams) (string, error)
+	// A JSON array of the non-secret per-kind columns of a principal's active
+	// passwords, active ssh keys and unrevoked api keys (never a hash), ordered by
+	// credential id. It goes through the SECURITY DEFINER function so a restricted
+	// application role needs no SELECT on cred_password, cred_ssh_key or
+	// cred_api_key.
+	CredentialSafeDetails(ctx context.Context, principalID int64) ([]byte, error)
 	DeleteAppClientOrigin(ctx context.Context, arg DeleteAppClientOriginParams) (int64, error)
 	// Departure cleanup: removes the party authorizations of every credential held
 	// by the departing principal.
@@ -260,7 +266,6 @@ type Querier interface {
 	// converge on the winner's key: read it back with GetSigningKey. Zero rows
 	// affected means another caller won.
 	InsertSigningKeyIfAbsent(ctx context.Context, privateKey []byte) (int64, error)
-	ListAPIKeysByPrincipal(ctx context.Context, principalID int64) ([]ListAPIKeysByPrincipalRow, error)
 	ListActiveCredentialsByPrincipal(ctx context.Context, principalID int64) ([]Credential, error)
 	ListActiveOIDCByPrincipal(ctx context.Context, principalID int64) ([]ListActiveOIDCByPrincipalRow, error)
 	ListActivePasswordsByPrincipal(ctx context.Context, principalID int64) ([]ListActivePasswordsByPrincipalRow, error)
@@ -285,8 +290,6 @@ type Querier interface {
 	// Return every provider override row, sorted by id for stable output.
 	ListOIDCProviders(ctx context.Context) ([]ListOIDCProvidersRow, error)
 	ListRefreshTokensByLineage(ctx context.Context, lineageUuid uuid.UUID) ([]SessionRefreshToken, error)
-	// Active keys only; revoked keys stay in ListCredentialsByPrincipal.
-	ListSSHKeysByPrincipal(ctx context.Context, principalID int64) ([]ListSSHKeysByPrincipalRow, error)
 	// Distinct amr values of the session's unrevoked factors.
 	ListSessionAMR(ctx context.Context, sessionID int64) ([]string, error)
 	// The factors with their credential and kind, for acr/amr derivation and the
