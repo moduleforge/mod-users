@@ -9,6 +9,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: Confirm the 403 to 401 change for a redemption refused by the login gate (now 401 users.profile_unavailable, detail app_login_not_granted; the two existing tests were updated).
+    - title: docs/mf-standards/architecture/auth-host-desi
+      id: MX8Z
+      date: "2026-12-04"
+      tags:
+        - type:ambiguity
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: docs/mf-standards/architecture/auth-host-design.md (submodule, not edited) should state the login_handoff profile binding; its login_handoff binding bullet lists only session_id and binding_hash.
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
