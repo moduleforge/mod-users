@@ -626,6 +626,14 @@ func Load() (*Config, error) {
 		slog.Warn("SMTP not configured; email verification and password-reset emails will not be sent")
 	}
 
+	// Behind a front-door proxy with no trusted proxies configured, every
+	// client appears to come from the proxy address, so the per-client-IP
+	// limits degrade to process-wide buckets.
+	if (cfg.DeployMode == DeployModeServerless || cfg.DeployMode == DeployModeK8s) && len(cfg.Auth.TrustedProxies) == 0 {
+		slog.Warn("AUTH_TRUSTED_PROXIES is empty in " + string(cfg.DeployMode) +
+			" mode; per-client-IP limits key on the proxy address and act as process-wide buckets")
+	}
+
 	return cfg, nil
 }
 
