@@ -213,5 +213,6 @@ phases:
             - 2LDw
           git:
             branch: plan/auth-host-hardening-decisions-10-004
-            commit: []
+            commit:
+                - d5a4b3cd
             merge: null
