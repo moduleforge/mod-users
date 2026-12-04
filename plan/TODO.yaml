@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 2
-    tasks_added: 7
+    tasks_added: 8
 phases:
     - number: 4
       slug: upstream-pins
@@ -226,7 +226,7 @@ phases:
       title: Remediation Round 2
       kind: remediation
       security_review: required
-      tasks_added: 3
+      tasks_added: 4
       remediates_phase: 7
       tasks:
         - number: 1
@@ -266,6 +266,18 @@ phases:
             - gXCm
             - ZEDe
             - aakW
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 4
+          slug: static-cors-expose-retry-after
+          title: Expose Retry-After on the Static CORS Policy
+          path: phase-11-remediation-02/004-static-cors-expose-retry-after.md
+          done: false
+          tier: haiku-med
+          findings:
+            - Xjsw
           git:
             branch: null
             commit: []
