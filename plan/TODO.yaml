@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 1
-    tasks_added: 0
+    tasks_added: 1
 phases:
     - number: 4
       slug: upstream-pins
@@ -155,5 +155,20 @@ phases:
       slug: remediation-01
       title: Remediation Round 1
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 6
-      tasks: []
+      tasks:
+        - number: 1
+          slug: fail-closed-profileless-delegated-code
+          title: Refuse Redemption of a Delegated Handoff Code With No Bound Profile
+          path: phase-10-remediation-01/001-fail-closed-profileless-delegated-code.md
+          done: false
+          tier: sonnet-high
+          findings:
+            - HGhT
+            - wiuc
+          git:
+            branch: null
+            commit: []
+            merge: null
