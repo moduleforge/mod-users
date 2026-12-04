@@ -115,7 +115,8 @@ phases:
           digest: Added a client-IP resolver driven by AUTH_TRUSTED_PROXIES and generalized the authorize limiter into a bounded generic fixed-window limiter. Wired per-IP limits on handoff and token, a hashed per-code limit on handoff, and a failures-only per-lineage limit inside Refresh, all answering 429 rate_limited. Only the own-IP refusal carries Retry-After.
           git:
             branch: plan/auth-host-hardening-decisions-07-002
-            commit: []
+            commit:
+                - 44d43376
             merge: null
     - number: 8
       slug: client-app-grants-and-docs
