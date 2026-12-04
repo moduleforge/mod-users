@@ -4022,3 +4022,11 @@ items:
           Replaying a spent token is never limited by the lineage failure limit; each replay on an already revoked session still runs the transaction, writes a Warn log naming the session, and records a failure that nothing then checks. It is bounded only by the per-client-IP token limit, so a holder of a stale token can generate log noise and DB work at the per-IP rate. The two outcomes also differ observably (401 refresh_reuse versus 429 rate_limited), but that distinction is available only to a holder of the token, so it does not enable enumeration of unknown tokens.
         recommendation:
           Optionally downgrade the log to Info or skip the warning when RevokeSession reports no rows, so repeated replays of an already revoked session are cheap and quiet.
+    - title: Fix stale UseRefreshToken comment in sqlc
+      id: hsjf
+      date: "2026-12-03"
+      tags:
+        - type:documentation
+        - priority:low
+        - effort:small
+      text: 'model/queries/sessions.sql has a stale comment on UseRefreshToken (carried into the generated sqlc output in model/db). Fix the comment in the source query file and run `cd model && sqlc generate`; do not hand-edit generated files. Also optional: once-per-process warning when an untrusted peer sends X-Forwarded-For (skipped optional requirement of the explicit-trusted-proxy task).'
