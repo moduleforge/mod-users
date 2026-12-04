@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: docs/mf-standards/architecture/auth-host-desi
-      id: MX8Z
-      date: "2026-12-04"
-      tags:
-        - type:ambiguity
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:unspecified
-        - effort:unspecified
-      text: docs/mf-standards/architecture/auth-host-design.md (submodule, not edited) should state the login_handoff profile binding; its login_handoff binding bullet lists only session_id and binding_hash.
     - title: Docs omit client-app sign-in refusal
       id: hYDB
       date: "2026-12-03"
@@ -500,4 +491,9 @@ closed:
       title: Confirm the 403 to 401 change for a redemptio
       disposition: dismissed
       reason: 'Not actionable: the question is already settled by the user''s decision. A redemption whose host-token profile is unavailable or not admitted by the app gate is refused with ProfileUnavailable, the code is spent, and there is no fallback. A login-gate refusal of a profile-bound code is exactly the "not admitted" case, so 401 users.profile_unavailable (detail app_login_not_granted) is the decided behavior. The upstream contract says the same (docs-mf-standards architecture/auth-host-design.md "login_handoff binding"). The updated tests pin it.'
+      date: "2026-12-04"
+    - id: MX8Z
+      title: docs/mf-standards/architecture/auth-host-desi
+      disposition: dismissed
+      reason: 'Already planned as 4/001 (bump-mf-standards-and-mod-core-pins). The submodule cannot be edited from this repo. The upstream docs-mf-standards main (commit 1ad1833) already states the binding at architecture/auth-host-design.md line 193: the login_handoff row "carries the profile the host token acts as", and a redemption is refused with no fallback. Task 4/001 bumps docs/mf-standards to upstream main, which brings that text in. In this worktree the submodule is uninitialized, so the stale text the finding quotes comes from the old pin.'
       date: "2026-12-04"
