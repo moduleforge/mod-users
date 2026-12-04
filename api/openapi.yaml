@@ -2158,6 +2158,28 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/StepUpRequired"
+        "429":
+          description: |
+            Rate limited (`error.code: rate_limited`): the client IP exceeded
+            `AUTH_TOKEN_RATE_LIMIT` token calls in the current minute (every
+            grant type counts, refused calls included), or the presented
+            refresh token's lineage took `AUTH_REFRESH_FAILURE_LIMIT` failed
+            refreshes in the current minute. A malformed body is still 400.
+            The refusal writes nothing: the refresh token is not rotated.
+          headers:
+            Retry-After:
+              description: |
+                Whole seconds until the client IP's window resets, between 1
+                and 60. Present only when the client-IP limit refused the
+                call; absent when only the per-lineage limit did.
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 
@@ -2211,6 +2233,29 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: |
+            Rate limited (`error.code: rate_limited`): the client IP exceeded
+            `AUTH_HANDOFF_RATE_LIMIT` handoff calls in the current minute
+            (refused calls included), or the request's code was named in
+            `AUTH_HANDOFF_CODE_RATE_LIMIT` handoff calls in the current minute.
+            A malformed body is still 400, and a missing `code` or `verifier`
+            is 400 ahead of the per-code limit. The refusal comes before the
+            code is read, so the code stays as it was.
+          headers:
+            Retry-After:
+              description: |
+                Whole seconds until the client IP's window resets, between 1
+                and 60. Present only when the client-IP limit refused the
+                call; absent when only the per-code limit did.
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 

@@ -263,7 +263,16 @@ func (s *SessionService) RequestLoginCode(ctx context.Context, email string) err
 // for an unknown or expired token or a session that is not live (a
 // delegated child whose parent is revoked or expired included); the
 // profile's unavailability (ProfileUnavailable, ErrAppLoginNotGranted), in
-// which case the rotation is rolled back and the token stays usable.
+// which case the rotation is rolled back and the token stays usable;
+// ErrRefreshLineageLimited, before any write, when the presented token's
+// lineage has taken AUTH_REFRESH_FAILURE_LIMIT failed refreshes in the current
+// one-minute window.
+//
+// The lineage limit counts failed attempts only, and only once the presented
+// token resolves to a stored refresh token: an unknown token counts toward no
+// lineage, and a successful refresh never counts, so neither a guessed token
+// nor a known lineage id can lock the holder out. Every refusal above except
+// an internal error counts as a failure.
 func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profileUUID uuid.UUID) (TokenResponse, error) {
 	if refreshToken == "" {
 		return TokenResponse{}, ErrSessionRevoked
@@ -272,9 +281,22 @@ func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profi
 	var (
 		resp  TokenResponse
 		reuse bool
+		// lineage is the presented token's lineage once it resolves.
+		lineage uuid.UUID
 	)
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		q := s.usersQ(tx)
+		presented, err := q.GetRefreshTokenByHash(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSessionRevoked
+		}
+		if err != nil {
+			return fmt.Errorf("sessions: look up refresh token: %w", err)
+		}
+		if s.refreshLineageExhausted(presented.LineageUuid) {
+			return ErrRefreshLineageLimited
+		}
+		lineage = presented.LineageUuid
 		used, err := q.UseRefreshToken(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			prior, err := q.GetRefreshTokenByHash(ctx, hash)
@@ -335,12 +357,23 @@ func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profi
 		return err
 	})
 	if reuse && err == nil {
-		return TokenResponse{}, ErrRefreshReuse
+		err = ErrRefreshReuse
 	}
 	if err != nil {
+		if lineage != uuid.Nil && refreshFailure(err) {
+			s.recordRefreshFailure(lineage)
+		}
 		return TokenResponse{}, err
 	}
 	return resp, nil
+}
+
+// refreshFailure reports whether a Refresh error is a refusal of the
+// presented token or profile, which counts toward the lineage's failure limit,
+// rather than an internal error.
+func refreshFailure(err error) bool {
+	var ae *AuthError
+	return errors.As(err, &ae) || isStepUpRequired(err)
 }
 
 // revokeForReuse revokes the session of a reused refresh token with reason

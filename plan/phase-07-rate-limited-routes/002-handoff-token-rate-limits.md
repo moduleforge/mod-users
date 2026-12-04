@@ -48,3 +48,17 @@ architectural_impact: true
 - After the client-IP resolver and config with unit tests.
 - After the limiters and handler wiring with unit tests.
 - After the integration cases.
+
+## Status
+
+- **Outcome:** succeeded (2026-12-03).
+- **Validation:** `make build.api`, `make test`, `make lint` pass; integration suites (`authz`, `config`, `integration`) pass on an ephemeral `postgres:16` container (unique name, Docker-assigned port); the variable grep finds every name; `grep -rn RealIP api` finds only the pre-existing warning comment in `api/internal/server/server.go`, no use; the diff outside `plan/` touches only `api/internal/`, `.env.example` and `api/openapi.yaml` (no constructor changed, so no `main.go`, manifest or facade change).
+- **Final configuration names and defaults** (for the docs task; all per minute, per process):
+  - `AUTH_HANDOFF_RATE_LIMIT` = 60 (handoff calls per client IP, every call counted)
+  - `AUTH_HANDOFF_CODE_RATE_LIMIT` = 5 (handoff calls naming one code; added, the task named no variable for the per-code limit)
+  - `AUTH_TOKEN_RATE_LIMIT` = 120 (token calls per client IP, every grant type)
+  - `AUTH_REFRESH_FAILURE_LIMIT` = 10 (failed refreshes per lineage)
+  - `AUTH_TRUSTED_PROXIES` = empty (comma-separated IPs or CIDRs; malformed entry is a startup error)
+- **Behavior for the docs task:** handoff and token count the client-IP limit on every call and answer `429 rate_limited` with `Retry-After` (1 to 60 s) after a malformed-body 400; the per-code limit (keyed by the code's SHA-256, bounded store) counts every call naming a code, answers 429 with no `Retry-After` after the missing-field 400, and comes before the code is read, so the code stays redeemable; the per-lineage limit is checked in `SessionService.Refresh` once the presented token resolves, before any write, counts only refusals (never successes, never unknown tokens, never internal errors), and answers 429 with no `Retry-After`. The registered-client-origin CORS policy exposes `Retry-After`.
+- **Affected files:** `api/internal/clientip/clientip.go`, `api/internal/config/config.go`, `api/internal/config/trusted_proxies.go`, `api/internal/service/rate_limit.go` (the generic `windowLimiter`, renamed from `authorize_limit.go`), `api/internal/service/session_service.go`, `api/internal/service/session_flows.go`, `api/internal/service/session_errors.go`, `api/internal/handlers/auth/token.go`, `api/internal/server/client_cors.go`, `api/openapi.yaml`, `.env.example`; tests in `api/internal/clientip/`, `api/internal/config/`, `api/internal/service/`, `api/internal/handlers/auth/rate_limit_test.go`, `api/internal/server/client_cors_test.go`, and the new suite `api/internal/integration/auth_rate_limit_integration_test.go` (the shared integration stack lifts these limits in `testConfig`).
+- **Assumption applied:** limits are per process; the config comments and `.env.example` say so.

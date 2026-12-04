@@ -415,8 +415,11 @@ func resetDB(host, port string) error {
 
 // testConfig is the configuration the stack runs with: the production
 // defaults, an ephemeral signing key and no OIDC provider from the
-// environment.
+// environment. The handoff and token rate limits are lifted, because every
+// request of the suite comes from one client address; the rate-limit suite
+// composes its own stack with low limits.
 func testConfig(key ed25519.PrivateKey) *config.Config {
+	const unlimitedRate = 1 << 30
 	return &config.Config{
 		LocalAuth: config.LocalAuthConfig{
 			JWTSigningKey: key,
@@ -434,6 +437,10 @@ func testConfig(key ed25519.PrivateKey) *config.Config {
 			ImpersonationMax:      config.DefaultImpersonationMax,
 			SelfServiceMaxAuthAge: config.DefaultSelfServiceMaxAuthAge,
 			DefaultAudience:       config.DefaultAudience,
+			HandoffRateLimit:      unlimitedRate,
+			HandoffCodeRateLimit:  unlimitedRate,
+			TokenRateLimit:        unlimitedRate,
+			RefreshFailureLimit:   unlimitedRate,
 		},
 		Server:    config.ServerConfig{GUIBaseURL: "http://gui.test"},
 		Providers: config.ProviderRegistry{},
