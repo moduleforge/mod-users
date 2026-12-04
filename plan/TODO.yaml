@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 2
-    tasks_added: 5
+    tasks_added: 6
 phases:
     - number: 4
       slug: upstream-pins
@@ -226,7 +226,7 @@ phases:
       title: Remediation Round 2
       kind: remediation
       security_review: required
-      tasks_added: 1
+      tasks_added: 2
       remediates_phase: 7
       tasks:
         - number: 1
@@ -239,6 +239,18 @@ phases:
             - fjPj
             - Jg6H
             - CHxT
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 2
+          slug: explicit-trusted-proxy-topology
+          title: Make the Trusted Proxy Topology Explicit for Proxied Deployments
+          path: phase-11-remediation-02/002-explicit-trusted-proxy-topology.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - zAeq
           git:
             branch: null
             commit: []
