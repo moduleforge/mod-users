@@ -200,25 +200,6 @@ items:
           origin and whose parent_session_id is NULL. Add a matrix step: sign in
           directly to an origin-less app, register an origin, and assert the
           refresh is refused.
-    - title: Links into docs/mf-standards/ (building-appl…
-      id: rIBq
-      date: "2026-12-04"
-      tags:
-        - type:documentation
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: README.md
-        lines: 33, 66
-        severity: minor
-        confidence: medium
-        concerns: documentation
-        description:
-          Links into docs/mf-standards/ (building-applications.md, architecture/auth-host-design.md) do not resolve in this worktree: docs/mf-standards is an uninitialized git submodule (empty directory). The same dangling pattern occurs in AGENTS.md, docs/architecture.md, docs/consumer-upgrade-notes.md, docs/mod-users-spec.md, docs/architecture/sessions-and-tokens.md and model/README.md. Targets are expected to exist once the submodule is initialized.
-        recommendation:
-          Environmental: run git submodule update --init docs/mf-standards. No doc change needed unless the submodule is meant to be absent.
     - title: Spend-on-refusal is asserted for the verifie…
       id: BAXe
       date: "2026-12-04"
@@ -428,4 +409,9 @@ closed:
       title: Not reachable from README.md via Markdown li…
       disposition: dismissed
       reason: 'Not actionable: api/server/CLAUDE.md is a tool-convention file loaded by directory, not a reader-facing doc. It predates this plan (last touched in commit 17bc64ee), and this phase did not change it. Leaving it unlinked is the intended convention.'
+      date: "2026-12-04"
+    - id: rIBq
+      title: Links into docs/mf-standards/ (building-appl…
+      disposition: dismissed
+      reason: 'Not actionable: this is environmental. The links target docs/mf-standards, a submodule that is uninitialized in the plan worktree. `make preflight` initializes it, and task 4/001 bumps it. The link targets exist upstream, so no doc change is needed.'
       date: "2026-12-04"
