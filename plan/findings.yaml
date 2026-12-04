@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Docs omit handoff single-use rule
-      id: qJ8t
-      date: "2026-12-03"
-      tags:
-        - type:documentation
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:medium
-        - effort:small
-      text: 'SessionService.ExchangeHandoff (api/internal/service/session_flows.go) spends a login_handoff code on every redemption that reaches a matching code, whatever the outcome (wrong verifier, code with no session, dead session or dead delegated parent, ErrAppLoginNotGranted, ProfileUnavailable, the app gate''s step-up action, success), and rolls the consumption back only on an internal error; a refusal commits nothing but the consumption. The durable docs state only that a failed verifier and a profile refusal spend the code: docs/architecture/sessions-and-tokens.md ("The OIDC handoff code" step 4 and "Delegated child sessions" Creation), docs/mod-users-spec.md (POST /v1/auth/handoff bullet, "Delegated sessions and the authorization host", "Handoff code binding"), and the Handoff handler doc comment in api/internal/handlers/auth/token.go. They should state the full single-use rule.'
     - title: Direct sessions are revoked once at registra…
       id: zV5e
       date: "2026-12-04"
@@ -292,4 +283,9 @@ closed:
       title: RevokeDirectSessionsOfApp filters on app_id…
       disposition: promoted
       ref: I1Xr
+      date: "2026-12-04"
+    - id: qJ8t
+      title: Docs omit handoff single-use rule
+      disposition: promoted
+      ref: qJ8t
       date: "2026-12-04"
