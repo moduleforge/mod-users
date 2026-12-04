@@ -255,7 +255,7 @@ func partyWriteRoutes() []struct{ method, path string } {
 }
 
 // A client app mounts only the party reads and no profile route; every write
-// answers 404.
+// is refused before any service is reached.
 func TestRegisterRoutesRemoteHostMountsOnlyReads(t *testing.T) {
 	t.Parallel()
 	remote := &config.RemoteHost{APIBaseURL: "https://host.example.com", ClientID: "app-todo"}
@@ -269,10 +269,16 @@ func TestRegisterRoutesRemoteHostMountsOnlyReads(t *testing.T) {
 		t.Fatalf("party routes:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
 	}
 	for _, rt := range partyWriteRoutes() {
+		// A path whose read is mounted refuses the write with 405; every other
+		// write path is unknown, 404. Neither reaches a service.
+		want := http.StatusNotFound
+		if strings.HasSuffix(rt.path, "/profiles") || strings.HasSuffix(rt.path, "/authn-policy") {
+			want = http.StatusMethodNotAllowed
+		}
 		rec := httptest.NewRecorder()
 		parties.ServeHTTP(rec, httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`)))
-		if rec.Code != http.StatusNotFound {
-			t.Errorf("%s %s: status = %d, want 404", rt.method, rt.path, rec.Code)
+		if rec.Code != want {
+			t.Errorf("%s %s: status = %d, want %d", rt.method, rt.path, rec.Code, want)
 		}
 	}
 

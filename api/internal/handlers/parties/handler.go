@@ -54,13 +54,10 @@ func NewPartiesHandler(profiles *svc.ProfileService, policy *svc.PartyPolicyServ
 // A client app (a handler constructed with a remote authorization host)
 // mounts only the reads: GET /{party_uuid}/profiles, /authn-policy and
 // /credential-authorizations. Every write (invite, managed users, policy,
-// authorizations, confinements) is the authorization host's and answers 404
-// there.
+// authorizations, confinements) is the authorization host's and is not
+// mounted there: 404, or 405 where a mounted read shares the path.
 func RegisterPartyRoutes(r chi.Router, h *PartiesHandler) {
 	if h.remote != nil {
-		// A write that shares a path with a mounted read answers 404 like any
-		// other unmounted route, not 405.
-		r.MethodNotAllowed(http.NotFound)
 		r.Get("/{party_uuid}/profiles", h.ListProfiles)
 		r.Get("/{party_uuid}/authn-policy", h.GetAuthnPolicy)
 		r.Get("/{party_uuid}/credential-authorizations", h.ListCredentialAuthorizations)
