@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -151,6 +152,28 @@ const (
 	// Opening an app costs one call, or two on the host-cookie confirmation
 	// path, so the default admits ordinary use and refuses scripted spam.
 	DefaultAuthorizeRateLimit = 30
+	// DefaultHandoffRateLimit is how many POST /v1/auth/handoff calls one
+	// client IP may make per minute (AUTH_HANDOFF_RATE_LIMIT unset). A sign-in
+	// or the opening of a client app costs one call, so a single user behind
+	// one NAT stays far below it, while guessing codes from one address is cut
+	// to a trickle.
+	DefaultHandoffRateLimit = 60
+	// DefaultHandoffCodeRateLimit is how many POST /v1/auth/handoff calls may
+	// name one redemption code per minute (AUTH_HANDOFF_CODE_RATE_LIMIT
+	// unset). A client redeems a code once and retries only after a lost
+	// response, and a code lives 60 seconds.
+	DefaultHandoffCodeRateLimit = 5
+	// DefaultTokenRateLimit is how many POST /v1/auth/token calls one client IP
+	// may make per minute, every grant type counted (AUTH_TOKEN_RATE_LIMIT
+	// unset). A tab refreshes about once per access-token lifetime and on
+	// reload, so even many tabs and an API-key script behind one NAT stay
+	// below it.
+	DefaultTokenRateLimit = 120
+	// DefaultRefreshFailureLimit is how many failed refresh attempts one
+	// refresh lineage may take per minute (AUTH_REFRESH_FAILURE_LIMIT unset).
+	// Only failures count, and only once the presented token resolves to its
+	// lineage, so the holder's own successful refreshes never approach it.
+	DefaultRefreshFailureLimit = 10
 	// DefaultAudience is the "aud" an access token carries when its session
 	// has no app (AUTH_DEFAULT_AUDIENCE unset).
 	DefaultAudience = "mod-users"
@@ -235,6 +258,36 @@ type AuthConfig struct {
 	// (AUTH_AUTHORIZE_RATE_LIMIT, default DefaultAuthorizeRateLimit; a
 	// positive integer). Every call counts, refused ones included.
 	AuthorizeRateLimit int
+
+	// HandoffRateLimit is how many POST /v1/auth/handoff calls one client IP
+	// may make in a one-minute window (AUTH_HANDOFF_RATE_LIMIT, default
+	// DefaultHandoffRateLimit; a positive integer). Every call counts.
+	HandoffRateLimit int
+
+	// HandoffCodeRateLimit is how many POST /v1/auth/handoff calls may name
+	// one redemption code in a one-minute window
+	// (AUTH_HANDOFF_CODE_RATE_LIMIT, default DefaultHandoffCodeRateLimit; a
+	// positive integer). The limiter keys on the code's hash, never the code.
+	HandoffCodeRateLimit int
+
+	// TokenRateLimit is how many POST /v1/auth/token calls one client IP may
+	// make in a one-minute window, every grant type counted
+	// (AUTH_TOKEN_RATE_LIMIT, default DefaultTokenRateLimit; a positive
+	// integer).
+	TokenRateLimit int
+
+	// RefreshFailureLimit is how many failed refresh attempts one refresh
+	// lineage may take in a one-minute window (AUTH_REFRESH_FAILURE_LIMIT,
+	// default DefaultRefreshFailureLimit; a positive integer). Successful
+	// refreshes never count.
+	RefreshFailureLimit int
+
+	// TrustedProxies are the front-door proxies whose X-Forwarded-For the
+	// per-client-IP limits trust (AUTH_TRUSTED_PROXIES, comma-separated IP
+	// addresses or CIDR prefixes; default empty, trusting none). The rate
+	// limits are per process: a host running several replicas admits up to
+	// each limit per replica.
+	TrustedProxies []netip.Prefix
 
 	// remote is the authorization host this deployment delegates sign-in to
 	// (AUTH_HOST_URL), nil when the deployment is its own host. Read it only
@@ -444,14 +497,27 @@ func Load() (*Config, error) {
 		cookiePath = ""
 	}
 
-	authorizeRateLimit := DefaultAuthorizeRateLimit
-	if v := strings.TrimSpace(os.Getenv("AUTH_AUTHORIZE_RATE_LIMIT")); v != "" {
+	rateLimit := func(name string, def int) int {
+		v := strings.TrimSpace(os.Getenv(name))
+		if v == "" {
+			return def
+		}
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			parseErrors = append(parseErrors, "AUTH_AUTHORIZE_RATE_LIMIT: must be a positive integer")
-		} else {
-			authorizeRateLimit = n
+			parseErrors = append(parseErrors, name+": must be a positive integer")
+			return def
 		}
+		return n
+	}
+	authorizeRateLimit := rateLimit("AUTH_AUTHORIZE_RATE_LIMIT", DefaultAuthorizeRateLimit)
+	handoffRateLimit := rateLimit("AUTH_HANDOFF_RATE_LIMIT", DefaultHandoffRateLimit)
+	handoffCodeRateLimit := rateLimit("AUTH_HANDOFF_CODE_RATE_LIMIT", DefaultHandoffCodeRateLimit)
+	tokenRateLimit := rateLimit("AUTH_TOKEN_RATE_LIMIT", DefaultTokenRateLimit)
+	refreshFailureLimit := rateLimit("AUTH_REFRESH_FAILURE_LIMIT", DefaultRefreshFailureLimit)
+
+	trustedProxies, proxiesErr := ParseTrustedProxies(os.Getenv("AUTH_TRUSTED_PROXIES"))
+	if proxiesErr != nil {
+		parseErrors = append(parseErrors, "AUTH_TRUSTED_PROXIES: "+proxiesErr.Error())
 	}
 
 	defaultAudience := strings.TrimSpace(getEnv("AUTH_DEFAULT_AUDIENCE", DefaultAudience))
@@ -481,6 +547,11 @@ func Load() (*Config, error) {
 			DefaultAudience:        defaultAudience,
 			AcceptedAudiences:      parseList(os.Getenv("AUTH_ACCEPTED_AUDIENCES")),
 			AuthorizeRateLimit:     authorizeRateLimit,
+			HandoffRateLimit:       handoffRateLimit,
+			HandoffCodeRateLimit:   handoffCodeRateLimit,
+			TokenRateLimit:         tokenRateLimit,
+			RefreshFailureLimit:    refreshFailureLimit,
+			TrustedProxies:         trustedProxies,
 			remote:                 remoteHost,
 		},
 		Providers: registry,

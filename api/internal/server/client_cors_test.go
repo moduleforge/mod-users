@@ -118,6 +118,10 @@ func TestClientOriginCORS_AllowedOnTokenHandoffAndSessionRoutes(t *testing.T) {
 			if !hasVaryOrigin(rec.Header()) {
 				t.Errorf("%s %s %s: Vary = %v, want Origin", mode, rt.method, rt.path, rec.Header().Values("Vary"))
 			}
+			// The SPA can read a rate-limit refusal's delay.
+			if got := rec.Header().Get("Access-Control-Expose-Headers"); !strings.Contains(got, "Retry-After") {
+				t.Errorf("%s %s %s: Expose-Headers = %q, want Retry-After", mode, rt.method, rt.path, got)
+			}
 		}
 	}
 }

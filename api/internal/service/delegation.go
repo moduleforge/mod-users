@@ -101,7 +101,7 @@ type Delegation struct {
 // refused ones included.
 func (s *SessionService) AllowAuthorize(sessionID int64) (bool, time.Duration) {
 	if s == nil || s.authorizeLimit == nil {
-		return false, authorizeWindow
+		return false, rateLimitWindow
 	}
 	return s.authorizeLimit.allow(sessionID)
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // allowed reports only the limiter's decision.
-func allowed(l *sessionLimiter, key int64) bool {
+func allowed(l *windowLimiter[int64], key int64) bool {
 	ok, _ := l.allow(key)
 	return ok
 }
@@ -25,7 +25,7 @@ func authorizeAllowed(s *SessionService, id int64) bool {
 func TestSessionLimiterRetryAfter(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1000, 0)
-	l := newSessionLimiter(2, time.Minute, 10)
+	l := newWindowLimiter[int64](2, time.Minute, 10)
 	l.now = func() time.Time { return now }
 	if _, d := l.allow(1); d != time.Minute {
 		t.Fatalf("fresh window delay = %v, want %v", d, time.Minute)
@@ -43,8 +43,8 @@ func TestSessionLimiterRetryAfter(t *testing.T) {
 		t.Fatalf("after reset = (%v, %v), want (true, %v)", ok, d, time.Minute)
 	}
 	var nilSvc *SessionService
-	if ok, d := nilSvc.AllowAuthorize(1); ok || d != authorizeWindow {
-		t.Fatalf("nil service = (%v, %v), want (false, %v)", ok, d, authorizeWindow)
+	if ok, d := nilSvc.AllowAuthorize(1); ok || d != rateLimitWindow {
+		t.Fatalf("nil service = (%v, %v), want (false, %v)", ok, d, rateLimitWindow)
 	}
 }
 
@@ -54,7 +54,7 @@ func TestSessionLimiter(t *testing.T) {
 	t.Run("counts every call and resets with the window", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
-		l := newSessionLimiter(2, time.Minute, 10)
+		l := newWindowLimiter[int64](2, time.Minute, 10)
 		l.now = func() time.Time { return now }
 		if !allowed(l, 1) || !allowed(l, 1) {
 			t.Fatal("the first two calls must pass")
@@ -74,7 +74,7 @@ func TestSessionLimiter(t *testing.T) {
 	t.Run("a full store of open windows still admits a new session", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
-		l := newSessionLimiter(2, time.Minute, 2)
+		l := newWindowLimiter[int64](2, time.Minute, 2)
 		l.now = func() time.Time { return now }
 		allowed(l, 1)
 		now = now.Add(time.Second)
@@ -101,7 +101,7 @@ func TestSessionLimiter(t *testing.T) {
 	t.Run("eviction is constant work per new session", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
-		l := newSessionLimiter(5, time.Minute, 3)
+		l := newWindowLimiter[int64](5, time.Minute, 3)
 		l.now = func() time.Time { return now }
 		for k := int64(1); k <= 3; k++ {
 			allowed(l, k)

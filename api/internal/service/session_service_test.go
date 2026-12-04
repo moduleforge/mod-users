@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"net/netip"
+	"reflect"
 	"testing"
 	"time"
 
@@ -255,6 +257,8 @@ func TestSessionConfigFrom(t *testing.T) {
 			SessionIdleTimeout: 3 * time.Hour, ClientCredentialsTTL: 4 * time.Minute,
 			ImpersonationTTL: 5 * time.Minute, ImpersonationMax: 6 * time.Minute,
 			AuthorizeRateLimit: 7, CookiePath: "/manage",
+			HandoffRateLimit: 8, HandoffCodeRateLimit: 9, TokenRateLimit: 10, RefreshFailureLimit: 11,
+			TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
 		},
 		Server: config.ServerConfig{GUIBaseURL: "HTTPS://Host.Example.test/manage/"},
 	}
@@ -264,11 +268,13 @@ func TestSessionConfigFrom(t *testing.T) {
 		IdleTimeout: 3 * time.Hour, ClientCredentialsTTL: 4 * time.Minute,
 		ImpersonationTTL: 5 * time.Minute, ImpersonationMax: 6 * time.Minute,
 		AuthorizeRateLimit: 7,
+		HandoffRateLimit:   8, HandoffCodeRateLimit: 9, TokenRateLimit: 10, RefreshFailureLimit: 11,
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
 		// A host (AUTH_HOST_URL unset) issues host cookies; its origin is
 		// GUI_BASE_URL's.
 		IssueHostCookies: true, CookieBasePath: "/manage", HostOrigin: "https://host.example.test",
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("SessionConfigFrom = %+v, want %+v", got, want)
 	}
 }

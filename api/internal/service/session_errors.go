@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/moduleforge/core-api/apiresp"
@@ -120,3 +121,10 @@ func ProfileUnavailable(reason string) error {
 // error (409 users.step_up_required), so apiresp.WriteError renders it.
 var ErrStepUpRequired = apiresp.ActionRequired(useraction.StepUpRequired,
 	"Confirm your identity to continue.", "/step-up", nil)
+
+// ErrRefreshLineageLimited refuses a refresh whose lineage has taken
+// AUTH_REFRESH_FAILURE_LIMIT failed refreshes in the current window. It wraps
+// apiresp.ErrRateLimited (429 rate_limited). The HTTP layer answers it with
+// apiresp.RateLimited(0): Retry-After reports only the caller's own client-IP
+// limit, never the state of a lineage's limit.
+var ErrRefreshLineageLimited = fmt.Errorf("sessions: refresh lineage over its failure limit: %w", apiresp.ErrRateLimited)

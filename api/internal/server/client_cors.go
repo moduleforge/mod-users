@@ -50,7 +50,9 @@ func clientOriginRoute(path string) bool {
 // request headers those routes use, and never credentials. A client SPA
 // sends its bearer token in the Authorization header with
 // credentials: 'omit', so it needs no cookie and no
-// Access-Control-Allow-Credentials. The allow-list itself is the registry:
+// Access-Control-Allow-Credentials. Retry-After is exposed so the client SPA
+// can read the delay of a 429 rate_limited on the token and handoff routes.
+// The allow-list itself is the registry:
 // the middleware routes a request here only after the lookup found its
 // origin, so the origin function admits every origin it is given.
 func clientOriginCORSOptions() cors.Options {
@@ -58,7 +60,7 @@ func clientOriginCORSOptions() cors.Options {
 		AllowOriginFunc:  func(*http.Request, string) bool { return true },
 		AllowedMethods:   []string{http.MethodGet, http.MethodPost, http.MethodOptions},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Request-ID"},
-		ExposedHeaders:   []string{"X-Request-ID"},
+		ExposedHeaders:   []string{"Retry-After", "X-Request-ID"},
 		AllowCredentials: false,
 		MaxAge:           300,
 	}
