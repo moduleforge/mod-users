@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: api/server/CLAUDE.md is a project doc not re…
-      id: ZBxp
-      date: "2026-12-04"
-      tags:
-        - type:documentation
-        - plan/phase:client-app-grants-and-docs
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/server/CLAUDE.md
-        lines: 1
-        severity: minor
-        confidence: medium
-        concerns: documentation
-        description:
-          api/server/CLAUDE.md is a project doc not reachable from README.md through project-doc links (the README index lists .claude/CLAUDE.md but not this file).
-        recommendation:
-          Link api/server/CLAUDE.md from the README documentation index or from AGENTS.md, or confirm it is intentionally a tool-only file.
     - title: Dangling forward links into docs/mf-standard…
       id: eJhj
       date: "2026-12-04"
@@ -460,4 +441,9 @@ closed:
       title: Header comment reflow left one overlong line…
       disposition: dismissed
       reason: Cosmetic comment wrap preference; no behavior or doc-truth impact.
+      date: "2026-12-04"
+    - id: ZBxp
+      title: api/server/CLAUDE.md is a project doc not re…
+      disposition: promoted
+      ref: ZBxp
       date: "2026-12-04"
