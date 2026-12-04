@@ -1,5 +1,14 @@
 version: 2
-items: []
+items:
+    - title: IPv6 per-client-IP rate-limit keying
+      id: sMm6
+      date: "2026-12-03"
+      tags:
+        - type:security
+        - plan/phase:rate-limited-routes
+        - priority:unspecified
+        - effort:unspecified
+      text: The per-client-IP limits of POST /v1/auth/handoff and POST /v1/auth/token (service.SessionService.AllowHandoff / AllowToken, keyed by clientip.Resolver.Resolve in api/internal/clientip) key on the exact client address, as the auth host design contract's "Client IP" bullet states. A client holding an IPv6 /64 (the usual end-site allocation) can rotate through addresses and get a fresh budget per address, and can also churn the bounded limiter store (rateLimiterCapacity in api/internal/service/rate_limit.go). Decide whether IPv6 clients should be keyed by their /64 prefix (a contract change in docs/mf-standards architecture/auth-host-design.md first, then clientip or the limiter key). The per-code and per-lineage limits are unaffected.
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
