@@ -284,6 +284,7 @@ phases:
           path: phase-11-remediation-02/004-static-cors-expose-retry-after.md
           done: false
           tier: haiku-med
+          digest: The static CORS policy now exposes Retry-After alongside X-Request-ID, with a server test asserting the exposed header on a static-origin request under k8s mode. make build.api, make test, and make lint pass.
           findings:
             - Xjsw
           git:
