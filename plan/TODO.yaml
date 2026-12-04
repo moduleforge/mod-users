@@ -58,7 +58,7 @@ phases:
           tier: sonnet-high
           digest: A delegated code is bound to the profile the child was gated as at authorize. Redemption lands on that profile or is refused with ProfileUnavailable, and the refusal spends the code. OIDC sign-in codes carry no profile and still land by the chain. No landing-chain fallback for handoff codes.
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-06-001
             commit: []
             merge: null
         - number: 2
