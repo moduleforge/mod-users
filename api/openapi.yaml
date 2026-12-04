@@ -2598,8 +2598,9 @@ paths:
 
         Errors, in order: 403 `forbidden` (no detail) for a request failing
         the request checks, before any bearer is verified or cookie read;
-        401 for no live session (no bearer and no live host cookie, more than
-        one `mf_host_session` cookie, or a bearer that fails verification);
+        401 `unauthenticated` for no live session (no bearer and no live host
+        cookie, more than one `mf_host_session` cookie, or a bearer that fails
+        verification);
         400 `invalid_input` for a
         malformed request (per-field codes `users.client_id_required`,
         `users.code_challenge_required`, `users.code_challenge_invalid`,
@@ -2658,7 +2659,17 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          description: |
+            Every refusal without a valid host session answers
+            `error.code: unauthenticated` with no details: no bearer and no
+            live host cookie, more than one `mf_host_session` cookie, and a
+            bearer that fails verification (missing or malformed header,
+            invalid, expired or wrong-audience token, revoked or expired
+            session, unavailable profile).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":

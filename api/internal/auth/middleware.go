@@ -71,12 +71,48 @@ func NewRequireSessionAuth(a *Authenticator) func(http.Handler) http.Handler {
 	return requireAuth(a.AuthenticateSessionRoute)
 }
 
+// IsVerificationFailure reports whether err is a bearer that failed
+// verification: a missing or malformed Authorization value
+// (ErrNoAuthHeader), an invalid, expired or wrong-audience token
+// (ErrInvalidToken), or a session or profile that is not live
+// (*NotLiveError). A step-up refusal and an internal error are not.
+func IsVerificationFailure(err error) bool {
+	var notLive *NotLiveError
+	return errors.Is(err, ErrNoAuthHeader) || errors.Is(err, ErrInvalidToken) || errors.As(err, &notLive)
+}
+
+// writeAuthorizeBearerError is the error rendering of the authorize gate's
+// bearer branch: every verification failure is 401 unauthenticated, with no
+// details; a step-up refusal and an internal error render as writeAuthError
+// renders them.
+func writeAuthorizeBearerError(w http.ResponseWriter, r *http.Request, err error) {
+	if IsVerificationFailure(err) {
+		apiresp.WriteError(w, r, apiresp.ErrUnauthenticated)
+		return
+	}
+	writeAuthError(w, r, err)
+}
+
+// NewRequireAuthorizeBearerAuth is NewRequireSessionAuth for the bearer
+// branch of POST /v1/session/authorize: a bearer that fails verification, for
+// whatever reason, answers 401 unauthenticated (see IsVerificationFailure).
+func NewRequireAuthorizeBearerAuth(a *Authenticator) func(http.Handler) http.Handler {
+	if a == nil {
+		panic("auth: NewRequireAuthorizeBearerAuth: authenticator must not be nil")
+	}
+	return requireAuthWith(a.AuthenticateSessionRoute, writeAuthorizeBearerError)
+}
+
 func requireAuth(authenticate func(*http.Request) (*Identity, error)) func(http.Handler) http.Handler {
+	return requireAuthWith(authenticate, writeAuthError)
+}
+
+func requireAuthWith(authenticate func(*http.Request) (*Identity, error), onError func(http.ResponseWriter, *http.Request, error)) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, err := authenticate(r)
 			if err != nil {
-				writeAuthError(w, r, err)
+				onError(w, r, err)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), id)))

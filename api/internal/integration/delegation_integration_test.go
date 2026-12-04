@@ -343,7 +343,7 @@ func TestDelegation_OnlyAHostSessionCanAuthorize(t *testing.T) {
 
 	// A revoked host session cannot authorize.
 	env.do(t, http.MethodPost, "/v1/session/logout", host.access(), nil).wantStatus(t, http.StatusNoContent)
-	env.authorize(t, host.access(), authorizeReq(other.slug, "s")).wantStatus(t, http.StatusUnauthorized)
+	env.authorize(t, host.access(), authorizeReq(other.slug, "s")).wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 
 	if n := env.scanInt64(t, "children of refused sources", `
 SELECT count(*) FROM mod_users.sessions WHERE app_id = $1 AND parent_session_id IS NOT NULL`, other.id); n != 0 {
