@@ -207,6 +207,21 @@ func TestCorsOptions_ExactOriginAndLocalUnchanged(t *testing.T) {
 	}
 }
 
+// TestNew_StaticOriginExposesRetryAfter pins that a cross-origin response from
+// an explicit CORS_ORIGINS origin lets the browser read Retry-After, so a 429
+// rate_limited delay is visible to the host GUI.
+func TestNew_StaticOriginExposesRetryAfter(t *testing.T) {
+	const origin = "https://app.example.com"
+	r := newTestRouter(config.DeployModeK8s, origin)
+	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	req.Header.Set("Origin", origin)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Expose-Headers"); !strings.Contains(got, "Retry-After") {
+		t.Errorf("Access-Control-Expose-Headers = %q, want Retry-After", got)
+	}
+}
+
 // TestCorsOptions_MethodsAndHeaders pins that PATCH is an allowed method and
 // that the stale step-up header is no longer advertised while X-Setup-Token is.
 func TestCorsOptions_MethodsAndHeaders(t *testing.T) {

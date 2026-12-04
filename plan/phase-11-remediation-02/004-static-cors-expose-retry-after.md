@@ -25,3 +25,12 @@ tier: haiku-med
 ## References
 
 - Finding `Xjsw` in this plan's plan/findings.yaml: the static `CORS_ORIGINS` policy (`corsOptions`) exposes only `X-Request-ID`, while the registered-client-origin policy also exposes `Retry-After`.
+
+## Status
+
+- Outcome: succeeded
+- Date: 2026-12-03
+- Validation: `make build.api` passed; `make test` passed (Go packages and GUI 639 pass / 0 fail); `make lint` passed; plan-provenance check clean.
+- Validation check 1: new test `TestNew_StaticOriginExposesRetryAfter` in `api/internal/server/cors_test.go` asserts the `Access-Control-Expose-Headers` value for a `CORS_ORIGINS` origin contains `Retry-After`.
+- Affected source files: `api/internal/server/server.go` (`corsOptions` `ExposedHeaders`), `api/internal/server/cors_test.go`.
+- Assumptions applied: none.
