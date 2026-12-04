@@ -6,8 +6,8 @@ items:
       tags:
         - type:security
         - plan/phase:rate-limited-routes
-        - priority:unspecified
-        - effort:unspecified
+        - priority:medium
+        - effort:small
       text: The per-client-IP limits of POST /v1/auth/handoff and POST /v1/auth/token (service.SessionService.AllowHandoff / AllowToken, keyed by clientip.Resolver.Resolve in api/internal/clientip) key on the exact client address, as the auth host design contract's "Client IP" bullet states. A client holding an IPv6 /64 (the usual end-site allocation) can rotate through addresses and get a fresh budget per address, and can also churn the bounded limiter store (rateLimiterCapacity in api/internal/service/rate_limit.go). Decide whether IPv6 clients should be keyed by their /64 prefix (a contract change in docs/mf-standards architecture/auth-host-design.md first, then clientip or the limiter key). The per-code and per-lineage limits are unaffected.
     - title: Static CORS does not expose Retry-After
       id: Xjsw
