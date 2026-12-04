@@ -21,7 +21,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-04-001
             commit:
                 - 1a9a8cfb
-            merge: null
+            merge: 782dc697eb0aa0090eef7416755f71b081c68d4d
     - number: 5
       slug: remote-routes-and-authorize-401
       title: Remote-Mode Route Surface and Authorize 401
