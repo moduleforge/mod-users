@@ -246,15 +246,6 @@ items:
           Client-IP limits key on the full IPv6 address. A client holding a /64 can rotate addresses to get fresh counters, and attacker-chosen keys can also evict other keys when the 65536-entry store is full, restarting their counters. This is a deliberate bounded-store trade-off consistent with the design (eviction never refuses new keys), but it weakens per-IP brute-force protection for IPv6.
         recommendation:
           Optionally key IPv6 clients on their /64 prefix and document the eviction trade-off alongside the limits; not blocking.
-    - title: Spec says per-IP sign-in throttle absent
-      id: ANry
-      date: "2026-12-04"
-      tags:
-        - type:documentation
-        - plan/phase:rate-limited-routes
-        - priority:unspecified
-        - effort:unspecified
-      text: 'Agent-authored report data: docs/mod-users-spec.md line 423 states per-IP throttling of sign-in is absent; it is now false because AUTH_TOKEN_RATE_LIMIT rate-limits /v1/auth/token per client IP (also handoff). Update the passage to describe the current limits. Also from the reachability check: api/server/CLAUDE.md is not reachable from README.md, and 7 README-rooted links dangle into the empty docs/mf-standards submodule (likely checkout state, verify). Source report: .flow/reports/auth-host-hardening-decisions/phase-07/readme-reachability-20261204T030740Z-c9b4fa3d.yaml (rejected by ingest for severity ''low'').'
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
@@ -553,4 +544,17 @@ closed:
         Not actionable. The finding concludes "No change required": memory is bounded by
         the fixed capacity (rateLimiterCapacity in api/internal/service/rate_limit.go),
         by design. Its optional tuning ideas have no stated footprint problem to solve.
+      date: "2026-12-04"
+    - id: ANry
+      title: Spec says per-IP sign-in throttle absent
+      disposition: dismissed
+      reason: |-
+        Already planned: task 08/002
+        (phase-08-client-app-grants-and-docs/002-update-durable-docs.md) explicitly
+        rewrites docs/mod-users-spec.md's "Rate limiting and lockout" residual-risk
+        bullet (line 423) to "restate what is and is not limited". Its side notes fall
+        outside this item's fix. The dangling docs/mf-standards links are checkout state
+        (git submodule status shows docs/mf-standards uninitialized, '-' prefix). The
+        api/server/CLAUDE.md reachability gap predates this plan and is out of its scope;
+        it is raised in flagged_for_manager.
       date: "2026-12-04"
