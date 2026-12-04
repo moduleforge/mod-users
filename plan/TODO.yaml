@@ -105,7 +105,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-07-001
             commit:
                 - 9695fc4a
-            merge: null
+            merge: 637980b93db87ca1c0e0dc9a30e5009d65bf3363
         - number: 2
           slug: handoff-token-rate-limits
           title: Rate-Limit the Handoff and Token Routes
