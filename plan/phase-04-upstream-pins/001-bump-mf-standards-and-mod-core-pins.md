@@ -30,3 +30,13 @@ Move mod-users onto the upstream slices of this federated plan: the `docs/mf-sta
 
 - [Versions lockfile](../../docs/mf-standards/versions-lockfile.md) — `pins.update` semantics, origin/main as the source of truth.
 - [Submodule propagation](../../docs/mf-standards/submodule-propagation.md) — the submodule bump mechanism.
+
+## Status
+
+- Outcome: succeeded.
+- Date: 2026-12-04
+- Final pins: docs-mf-standards 32a6aa9 (equals `origin/main`); mod-core ec2981ed (equals `origin/main`).
+- Submodule bump: `git submodule update --remote docs/mf-standards` then `git add docs/mf-standards` (inside the worktree).
+- Pin bump: `make pins.update REPOS="mod-core"`, run twice (f9a1a2a6 to 9d1393fe, then 9d1393fe to ec2981ed). Only the `mod-core:` line of `versions.lock.yaml` changed.
+- Validation: `make pins.check` reports mod-core `ok` (`=` vs pin); mod-audit (+6) and mod-authz (+150) drift is out of scope and unchanged; `make build.api` passed; `make test` passed (639 pass, 0 fail); `rate_limited` rows and `func RateLimited` confirmed.
+- Affected files: `docs/mf-standards` (submodule gitlink), `versions.lock.yaml` (mod-core line).
