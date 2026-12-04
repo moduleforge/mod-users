@@ -48,6 +48,7 @@ phases:
     - number: 6
       slug: handoff-and-sign-in-hardening
       title: Handoff and Sign-In Hardening
+      diff_base: 7be4df3f034c71e2bd5c4cb63f752c09b9cbde89
       tasks:
         - number: 1
           slug: child-acts-as-host-token-profile
