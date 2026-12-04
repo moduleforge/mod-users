@@ -23,3 +23,7 @@ The work targets the plan branch plan/auth-host-hardening-decisions and lands th
 
 - Finding `BAXe` in this plan's plan/findings.yaml: the step-up refusal at handoff redemption has no test pinning that it spends the code.
 - Finding `2uRH` in this plan's plan/findings.yaml: `gateRefusal`'s classification of step-up errors as refusals has no direct unit coverage.
+
+## Status
+
+Outcome: succeeded (2026-12-03). New integration step in `api/internal/integration/auth_host_security_integration_test.go` (access gate: step-up refusal at redemption spends the code, mints nothing, retry is 401 users.invalid_credentials) and new unit test `api/internal/service/session_flows_test.go`. Both fail when `gateRefusal` stops classifying step-up errors as refusals. `./internal/integration/...` passes on an ephemeral postgres:16 container; `make test` and `make lint` pass.
