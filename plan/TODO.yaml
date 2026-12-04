@@ -197,7 +197,7 @@ phases:
             - BAXe
             - 2uRH
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-10-003
             commit: []
             merge: null
         - number: 4
