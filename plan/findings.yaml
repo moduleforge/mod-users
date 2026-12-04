@@ -45,6 +45,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: 'SessionService.ExchangeHandoff (api/internal/service/session_flows.go) spends a login_handoff code on every redemption that reaches a matching code, whatever the outcome (wrong verifier, code with no session, dead session or dead delegated parent, ErrAppLoginNotGranted, ProfileUnavailable, the app gate''s step-up action, success), and rolls the consumption back only on an internal error; a refusal commits nothing but the consumption. The durable docs state only that a failed verifier and a profile refusal spend the code: docs/architecture/sessions-and-tokens.md ("The OIDC handoff code" step 4 and "Delegated child sessions" Creation), docs/mod-users-spec.md (POST /v1/auth/handoff bullet, "Delegated sessions and the authorization host", "Handoff code binding"), and the Handoff handler doc comment in api/internal/handlers/auth/token.go. They should state the full single-use rule.'
+    - title: Commit trailer on 2af825f4 is the instructed
+      id: z8ma
+      date: "2026-12-04"
+      tags:
+        - type:ambiguity
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: Commit trailer on 2af825f4 is the instructed Sonnet 5.5 line, but the task agent reports the task was actually run by Opus 5.5 and its accurate-trailer attempt was denied by the permission classifier. Manager to decide whether the fixed trailer should name the model that ran the task; no amend was made.
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
