@@ -110,34 +110,6 @@ items:
           /64 holder can mint many keys.
         recommendation:
           Optionally key IPv6 clients on the /64 prefix; accept the eviction trade-off as documented.
-    - title: The failures-only lineage limit behaves as d…
-      id: CHxT
-      date: "2026-12-04"
-      tags:
-        - type:documentation
-        - plan/phase:rate-limited-routes
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/service/session_flows.go
-        lines: 287-300, 357-370
-        severity: suggestion
-        confidence: medium
-        concerns: correctness
-        description:
-          The failures-only lineage limit behaves as designed. The limit check precedes UseRefreshToken and any write
-          and runs only for a token that resolves, and a refused call leaves lineage unset so it does not extend its
-          own lockout. An unknown token counts nowhere. A success never counts. Reuse counts, because err is set before
-          the record step. Internal errors do not count (refreshFailure matches only AuthError and step-up). Two caveats.
-          (1) The exhausted-then-record sequence is not atomic, so concurrent failures can overshoot the limit by the
-          concurrency level. (2) Anyone holding a stale token of a lineage can exhaust its failure budget and refuse
-          the live holder for up to a minute. The doc comment says neither a guessed token nor a known lineage id can
-          lock the holder out, which holds, but a stolen stale token can. Rotated tokens already trigger reuse
-          revocation, which limits the exposure. An extra GetRefreshTokenByHash query now precedes UseRefreshToken on
-          every refresh.
-        recommendation:
-          Acceptable as is. Optionally reword the comment to say a stale token of the lineage can lock it for one window.
     - title: Client-IP limits key on the full IPv6 addres…
       id: ZEDe
       date: "2026-12-04"
@@ -614,6 +586,11 @@ closed:
       date: "2026-12-04"
     - id: Jg6H
       title: Refresh now calls GetRefreshTokenByHash befo…
+      disposition: fixed
+      ref: phase-11-remediation-02/001-refresh-reuse-before-lineage-limit.md
+      date: "2026-12-04"
+    - id: CHxT
+      title: The failures-only lineage limit behaves as d…
       disposition: fixed
       ref: phase-11-remediation-02/001-refresh-reuse-before-lineage-limit.md
       date: "2026-12-04"
