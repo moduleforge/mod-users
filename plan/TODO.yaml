@@ -205,12 +205,14 @@ phases:
           slug: state-handoff-single-use-rule-api-surface
           title: State the Handoff Single-Use Rule in the OpenAPI Description and Handler Comment
           path: phase-10-remediation-01/004-state-handoff-single-use-rule-api-surface.md
-          done: false
+          done: true
           tier: sonnet-low
+          digest: Stated the general single-use rule and the profile_unavailable refusal in the handoff OpenAPI description and handler comment; validation clean.
           findings:
             - qJ8t
             - 2LDw
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-10-004
+            commit:
+                - d5a4b3cd
             merge: null
