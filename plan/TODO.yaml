@@ -134,7 +134,7 @@ phases:
           tier: sonnet-med
           digest: Re-verified 1b62fe5c against requirements 1-6 and the full validation list on a fresh ephemeral postgres:16; all pass; no new commit; the task-document Status already holds the verified minimal SELECT set and EXECUTE functions.
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-08-001
             commit: []
             merge: null
         - number: 2
