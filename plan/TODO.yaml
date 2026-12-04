@@ -171,7 +171,8 @@ phases:
             - wiuc
           git:
             branch: plan/auth-host-hardening-decisions-10-001
-            commit: []
+            commit:
+                - 396bf5f2
             merge: null
         - number: 2
           slug: end-direct-sessions-on-origin-registration
