@@ -49,3 +49,11 @@ architectural_impact: true
 - After the baseline, queries and regenerated `model/db/`.
 - After the service changes and their tests.
 - After the GUI change.
+
+## Status
+
+Outcome: succeeded (2026-12-03). `auth_challenges.profile_id` (nullable, FK to `public.profiles` with `ON DELETE CASCADE` so a code never outlives its profile into a landing-chain fallback; CHECK allows it only on `login_handoff`) carries the delegation's profile. `ExchangeHandoff` lands on it via `landHandoff` or refuses with `ProfileUnavailable` (code spent); OIDC codes keep the landing chain. GUI prompt, OpenAPI, and durable docs updated.
+
+Validation: `make lint` (incl. shadow-db), `make build.api`, `make test`, `make build.gui`, GUI tests, integration suites on an ephemeral postgres:16 container, `sqlc generate` no diff, `ls model/migrations/sql/` lists only `0100_baseline.sql`, all green.
+
+Notes: the existing redemption-after-grant-removal tests now expect 401 `users.profile_unavailable` (detail `app_login_not_granted`) instead of 403. Docs touched beyond the listed scope as task-caused drift: `docs/architecture/sessions-and-tokens.md`, `docs/mod-users-spec.md`, `gui/README.md`.

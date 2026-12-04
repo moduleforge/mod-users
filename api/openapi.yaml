@@ -2143,8 +2143,8 @@ paths:
         a child whose host session is revoked or expired is 401
         `users.session_revoked`. An authorize code is bound to the profile the
         child was gated and observed as at authorize, and the token acts as
-        exactly that profile: when the profile is no longer available to the
-        child or the app's `login` gate no longer admits it, the redemption is
+        exactly that profile: when the profile is unavailable to the
+        child or the app's `login` gate does not admit it, the redemption is
         401 `users.profile_unavailable` (the lock reason in `details[0].code`),
         spends the code, and never falls back to another profile. An OIDC
         sign-in code carries no profile and lands by the landing chain.
