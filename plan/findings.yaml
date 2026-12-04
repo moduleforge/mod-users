@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Composition roots need signature regen
-      id: lYZX
-      date: "2026-12-03"
-      tags:
-        - type:bug
-        - plan/phase:remote-routes-and-authorize-401
-        - priority:unspecified
-        - effort:unspecified
-      text: The app-mfmanager and app-mftodo composition roots do not compile until regenerated against the new NewPrincipalsHandler(users, remote) and NewPartiesHandler(profiles, policy, remote) signatures. This is expected by the phase plan and must be handled before the next build of those apps.
     - title: Client guidance lists 401 users.session_revo…
       id: EWob
       date: "2026-12-04"
@@ -120,4 +111,18 @@ closed:
         the gap (gate, project, or column-limited grant) is still undecided.
         That decision is carried by the escalation on luh7 rather than a
         second escalation here.
+      date: "2026-12-04"
+    - id: lYZX
+      title: Composition roots need signature regen
+      disposition: dismissed
+      reason: |-
+        Not actionable in this repo. The composition roots are in the
+        app-mfmanager and app-mftodo repositories, and the plan overview's
+        Current status (plan/overview.md, the third precondition bullet) states
+        that those slices regenerate their composition roots after this slice
+        merges against the new NewPrincipalsHandler(users, remote) and
+        NewPartiesHandler(profiles, policy, remote) signatures. No change to
+        mod-users resolves it. The dependent work belongs to the downstream
+        slices' planned tasks (dispatcher context: app-mfmanager 10/002,
+        app-mftodo 14/001; those ids are not in this dispatch's future_tasks).
       date: "2026-12-04"
