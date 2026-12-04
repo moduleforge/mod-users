@@ -54,11 +54,13 @@ phases:
           slug: child-acts-as-host-token-profile
           title: Delegated Child Acts as the Host Token Profile
           path: phase-06-handoff-and-sign-in-hardening/001-child-acts-as-host-token-profile.md
-          done: false
+          done: true
           tier: sonnet-high
+          digest: A delegated code is bound to the profile the child was gated as at authorize. Redemption lands on that profile or is refused with ProfileUnavailable, and the refusal spends the code. OIDC sign-in codes carry no profile and still land by the chain. No landing-chain fallback for handoff codes.
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-06-001
+            commit:
+                - 08e7539d
             merge: null
         - number: 2
           slug: refuse-direct-sign-in-client-apps
