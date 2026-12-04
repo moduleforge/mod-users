@@ -117,7 +117,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-07-002
             commit:
                 - 44d43376
-            merge: null
+            merge: 0f719d2c9a5c360c90957f25e186cbf6c5454327
     - number: 8
       slug: client-app-grants-and-docs
       title: Client-App Grants Evidence and Durable Docs
