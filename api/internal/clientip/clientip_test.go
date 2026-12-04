@@ -1,6 +1,7 @@
 package clientip
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"testing"
@@ -109,5 +110,41 @@ func TestNewCopiesPrefixes(t *testing.T) {
 	r.Header.Set("X-Forwarded-For", "198.51.100.1")
 	if got := res.Resolve(r); got != "198.51.100.1" {
 		t.Fatalf("Resolve = %q, want the forwarded client (the resolver kept its own copy)", got)
+	}
+}
+
+func TestLimitKey(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, in, want string }{
+		{"IPv6 low bits ignored", "2001:db8:1:2::1", "2001:db8:1:2::/64"},
+		{"same /64", "2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:db8:1:2::/64"},
+		{"other /64", "2001:db8:1:3::1", "2001:db8:1:3::/64"},
+		{"IPv4 exact", "192.0.2.1", "192.0.2.1"},
+		{"IPv4-mapped exact", "::ffff:192.0.2.1", "192.0.2.1"},
+		{"non-IP passes through", "@", "@"},
+	} {
+		if got := LimitKey(tc.in); got != tc.want {
+			t.Errorf("%s: LimitKey(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestResolverLimitKeyFollowsForwardedClient(t *testing.T) {
+	t.Parallel()
+	res := New(prefixes(t, "10.0.0.0/8"))
+	key := func(xff string) string {
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.RemoteAddr = "10.1.2.3:80"
+		r.Header.Set("X-Forwarded-For", xff)
+		return res.LimitKey(r)
+	}
+	a, b, c := key("2001:db8:1:2::1"), key("2001:db8:1:2::2"), key("2001:db8:1:3::1")
+	if a != b || a == c {
+		t.Errorf("keys = %q, %q, %q: want the first two equal and the third different", a, b, c)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	r.RemoteAddr = "[2001:db8:1:2::7]:80"
+	if got, want := res.Resolve(r), "2001:db8:1:2::7"; got != want {
+		t.Errorf("Resolve = %q, want the exact address %q", got, want)
 	}
 }

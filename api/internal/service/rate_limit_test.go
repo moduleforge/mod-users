@@ -240,3 +240,23 @@ func TestRefreshFailureClassification(t *testing.T) {
 		t.Fatal("ErrRefreshLineageLimited must wrap apiresp.ErrRateLimited")
 	}
 }
+
+func TestPerClientIPLimitsKeyIPv6ByPrefix(t *testing.T) {
+	t.Parallel()
+	s := NewSessionService(nil, nil, nil, nil, nil, nil, nil, SessionConfig{
+		HandoffRateLimit: 1, TokenRateLimit: 1,
+	})
+	for name, allow := range map[string]func(string) (bool, time.Duration){
+		"handoff": s.AllowHandoff, "token": s.AllowToken,
+	} {
+		if ok, _ := allow("2001:db8:1:2::1"); !ok {
+			t.Fatalf("%s: first call refused", name)
+		}
+		if ok, _ := allow("2001:db8:1:2:ffff::9"); ok {
+			t.Errorf("%s: a second address in the same /64 got a fresh budget", name)
+		}
+		if ok, _ := allow("2001:db8:1:3::1"); !ok {
+			t.Errorf("%s: an address in another /64 shares the budget", name)
+		}
+	}
+}

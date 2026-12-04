@@ -35,3 +35,9 @@ tier: sonnet-med
 - Finding `gXCm` in this plan's plan/findings.yaml: `Resolve` returns the full client address; the recommendation is to key IPv6 clients by their /64 prefix at the limiter call sites, keeping `Resolve` exact.
 - Finding `ZEDe` in this plan's plan/findings.yaml: the client-IP limits key on the full IPv6 address, the low-priority companion of `sMm6`.
 - Finding `aakW` in this plan's plan/findings.yaml: the per-IP and per-code limiters evict entries under the bounded-store capacity, and optionally IPv6 clients may be keyed on the /64 prefix.
+
+## Status
+
+Outcome: succeeded (2026-12-03). `clientip.LimitKey` (and `Resolver.LimitKey`) key IPv6 clients on the /64 prefix; `AllowHandoff` and `AllowToken` apply it; `Resolve` stays exact. Validation: clientip and service tests added; `make build.api`, `make test`, `make lint` passed; integration suites passed on an ephemeral postgres:16 container.
+
+Files: api/internal/clientip/clientip.go, api/internal/clientip/clientip_test.go, api/internal/service/rate_limit.go, api/internal/service/rate_limit_test.go.

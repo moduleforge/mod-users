@@ -132,7 +132,8 @@ func newAuthRateLimits(cfg SessionConfig) authRateLimits {
 // ClientIP returns the client address the per-client-IP limits of
 // AllowHandoff and AllowToken key on: the connection peer, or, when the peer
 // is one of AUTH_TRUSTED_PROXIES, the rightmost X-Forwarded-For address that
-// is not a configured proxy (clientip.Resolver).
+// is not a configured proxy (clientip.Resolver). The address is exact; the
+// limits key an IPv6 client on its /64 prefix (clientip.LimitKey).
 func (s *SessionService) ClientIP(r *http.Request) string {
 	if s == nil {
 		return clientip.New(nil).Resolve(r)
@@ -141,7 +142,8 @@ func (s *SessionService) ClientIP(r *http.Request) string {
 }
 
 // AllowHandoff counts one POST /v1/auth/handoff call from clientIP and
-// reports whether the address is within AUTH_HANDOFF_RATE_LIMIT calls in the
+// reports whether the client (an IPv6 client keyed by its /64 prefix) is
+// within AUTH_HANDOFF_RATE_LIMIT calls in the
 // current one-minute window, with the time until its window resets (between
 // one second and the window). Every call counts, refused ones included. A
 // service without the limit refuses.
@@ -149,7 +151,7 @@ func (s *SessionService) AllowHandoff(clientIP string) (bool, time.Duration) {
 	if s == nil || s.limits.handoff == nil {
 		return false, rateLimitWindow
 	}
-	return s.limits.handoff.allow(clientIP)
+	return s.limits.handoff.allow(clientip.LimitKey(clientIP))
 }
 
 // AllowHandoffCode counts one POST /v1/auth/handoff call naming code and
@@ -166,15 +168,15 @@ func (s *SessionService) AllowHandoffCode(code string) bool {
 }
 
 // AllowToken counts one POST /v1/auth/token call from clientIP, whatever its
-// grant type, and reports whether the address is within
-// AUTH_TOKEN_RATE_LIMIT calls in the current one-minute window, with the time
+// grant type, and reports whether the client (an IPv6 client
+// keyed by its /64 prefix) is within AUTH_TOKEN_RATE_LIMIT calls in the current one-minute window, with the time
 // until its window resets (between one second and the window). Every call
 // counts, refused ones included. A service without the limit refuses.
 func (s *SessionService) AllowToken(clientIP string) (bool, time.Duration) {
 	if s == nil || s.limits.token == nil {
 		return false, rateLimitWindow
 	}
-	return s.limits.token.allow(clientIP)
+	return s.limits.token.allow(clientip.LimitKey(clientIP))
 }
 
 // refreshLineageExhausted reports whether lineage has taken
