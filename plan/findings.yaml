@@ -1,24 +1,5 @@
 version: 2
-items:
-    - title: appRoleTables (the grant set the tests treat…
-      id: BEjL
-      date: "2026-12-04"
-      tags:
-        - type:bug
-        - plan/phase:client-app-grants-and-docs
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/integration/definer_liveness_integration_test.go
-        lines: 94-100
-        severity: suggestion
-        confidence: low
-        concerns: correctness
-        description:
-          appRoleTables (the grant set the tests treat as the verified client-app set) still includes credential_kinds, while the rewritten docs (README, AGENTS, architecture, consumer notes) state the client role is granted SELECT on six tables 'only' and 'needs no grant on credential_kinds'. The test withholds it and asserts nothing breaks, so the docs are not false, but the test's 'full set' is one table wider than the documented grant list.
-        recommendation:
-          Optionally drop credential_kinds from appRoleTables (and its nil entry in withheldTableBreaks) so the tested grant set equals the documented one, or note in the docs that a managed app role may also hold it.
+items: []
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
@@ -432,4 +413,9 @@ closed:
       title: Dangling forward links into docs/mf-standard…
       disposition: promoted
       ref: eJhj
+      date: "2026-12-04"
+    - id: BEjL
+      title: appRoleTables (the grant set the tests treat…
+      disposition: promoted
+      ref: BEjL
       date: "2026-12-04"
