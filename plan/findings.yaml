@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Static CORS does not expose Retry-After
-      id: Xjsw
-      date: "2026-12-03"
-      tags:
-        - type:enhancement
-        - plan/phase:rate-limited-routes
-        - priority:low
-        - effort:small
-      text: The registered-client-origin CORS policy (clientOriginCORSOptions in api/internal/server/client_cors.go) exposes Retry-After so a client SPA can read the delay of a 429 rate_limited from POST /v1/auth/token or /v1/auth/handoff. The static CORS policy (corsOptions in api/internal/server/server.go, CORS_ORIGINS) still exposes only X-Request-ID, so a host GUI served from a different origin than the API cannot read Retry-After on those routes (the 429 body and status remain readable). Decide whether to add Retry-After to the static policy's ExposedHeaders.
     - title: When UseRefreshToken refuses a row read as u…
       id: gskd
       date: "2026-12-04"
@@ -498,4 +489,9 @@ closed:
       title: The per-IP and per-code limiters evict the e…
       disposition: fixed
       ref: phase-11-remediation-02/003-ipv6-prefix-limiter-key.md
+      date: "2026-12-04"
+    - id: Xjsw
+      title: Static CORS does not expose Retry-After
+      disposition: fixed
+      ref: phase-11-remediation-02/004-static-cors-expose-retry-after.md
       date: "2026-12-04"
