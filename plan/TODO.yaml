@@ -32,7 +32,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-05-001
             commit:
                 - 13a549e6
-            merge: null
+            merge: 22c5c4296122f4abded6f32b0da237eab2c245cb
         - number: 2
           slug: authorize-bearer-failure-unauthenticated
           title: Authorize Bearer Failure Answers 401 Unauthenticated
