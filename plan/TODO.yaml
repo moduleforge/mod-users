@@ -98,11 +98,13 @@ phases:
           slug: authorize-rate-limited-helper
           title: Authorize Rate Limit Through the Core rate_limited Helper
           path: phase-07-rate-limited-routes/001-authorize-rate-limited-helper.md
-          done: false
+          done: true
           tier: sonnet-med
+          digest: The authorize per-session limit now answers through mod-core's RateLimited helper with a producer-clamped Retry-After of 1 to 60 seconds. Limiter and handler tests, the integration assertion and openapi were updated to match.
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-07-001
+            commit:
+                - 9695fc4a
             merge: null
         - number: 2
           slug: handoff-token-rate-limits
