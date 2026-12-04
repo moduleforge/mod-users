@@ -33,3 +33,7 @@ architectural_impact: true
 
 - [Code survey notes](../notes/code-survey.md#authorize-bearer-failure-c).
 - `gui/src/components/authorize-page.tsx` treats any authorize `401` as "show LoginForm"; no GUI change is needed.
+
+## Status
+
+Outcome: succeeded (2026-12-03). `make build.api`, `make test`, `make lint` pass; integration suites pass on an ephemeral postgres:16 container. The authorize gate's bearer branch uses `auth.NewRequireAuthorizeBearerAuth` (classification via `auth.IsVerificationFailure`, in `api/internal/auth/middleware.go`); `api/openapi.yaml` documents the `401` as `unauthenticated`. Handler-level tests cover the malformed, garbage and foreign-key bearers; the `NotLiveError` kinds are covered with a liveness stub in `api/internal/auth/authorize_bearer_test.go`.

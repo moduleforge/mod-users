@@ -166,13 +166,30 @@ func TestSecurityMatrix_DelegationSources(t *testing.T) {
 	t.Run("revoked host session: 401", func(t *testing.T) {
 		b := env.login(t, a)
 		env.do(t, http.MethodPost, "/v1/session/logout", b.access(), nil).wantStatus(t, http.StatusNoContent)
-		env.authorize(t, b.access(), authorizeReq(other.slug, "s")).wantStatus(t, http.StatusUnauthorized).wantNoTokens(t, "revoked host")
+		r := env.authorize(t, b.access(), authorizeReq(other.slug, "s"))
+		r.wantError(t, http.StatusUnauthorized, "unauthenticated", "")
+		r.wantNoTokens(t, "revoked host")
 	})
 
 	t.Run("expired host session: 401", func(t *testing.T) {
 		b := env.login(t, a)
 		env.exec(t, "expire host", `UPDATE mod_users.sessions SET expires_at = now() - interval '1 second' WHERE uuid = $1::uuid`, b.Session.UUID)
-		env.authorize(t, b.access(), authorizeReq(other.slug, "s")).wantStatus(t, http.StatusUnauthorized).wantNoTokens(t, "expired host")
+		r := env.authorize(t, b.access(), authorizeReq(other.slug, "s"))
+		r.wantError(t, http.StatusUnauthorized, "unauthenticated", "")
+		r.wantNoTokens(t, "expired host")
+	})
+
+	t.Run("host token whose profile became unavailable: 401", func(t *testing.T) {
+		u := env.register(t)
+		b := env.login(t, u)
+		env.exec(t, "suspend host profile", `UPDATE profiles SET status = 'suspended' WHERE entity_id = $1`,
+			env.personalProfileID(t, env.principalID(t, u.Email)))
+		r := env.authorize(t, b.access(), authorizeReq(other.slug, "s"))
+		r.wantError(t, http.StatusUnauthorized, "unauthenticated", "")
+		if e, ok := r.obj(t)["error"].(map[string]any); ok && e["details"] != nil {
+			t.Errorf("the refusal carried details: %s", r.raw)
+		}
+		r.wantNoTokens(t, "unavailable profile")
 	})
 
 	if n := env.scanInt64(t, "children of refused sources", `

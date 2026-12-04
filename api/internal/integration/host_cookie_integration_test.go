@@ -576,9 +576,10 @@ func TestHostCookie_BearerTakesPrecedence(t *testing.T) {
 		t.Errorf("the cookie's session was delegated (%d children)", n)
 	}
 	// A bearer that fails verification never falls back to the cookie.
-	env.hostCall(t, "/v1/session/authorize", "not-a-token", confirmReq(c.slug, "s"), sameOrigin, cookieA).wantStatus(t, http.StatusUnauthorized)
+	env.hostCall(t, "/v1/session/authorize", "not-a-token", confirmReq(c.slug, "s"), sameOrigin, cookieA).
+		wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 	env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), map[string]string{"Sec-Fetch-Site": "same-origin", "Authorization": "Basic eDp5"}, cookieA).
-		wantStatus(t, http.StatusUnauthorized)
+		wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 	// Neither a bearer nor a cookie: no host session.
 	env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), sameOrigin).wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 	// Two host cookies resolve nothing.
