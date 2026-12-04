@@ -65,7 +65,8 @@ type Querier interface {
 	CreateAppClientOrigin(ctx context.Context, arg CreateAppClientOriginParams) (AppClientOrigin, error)
 	// Direct insert for challenges without a cooldown (login_handoff, step_up
 	// bound to a credential). binding_hash is the login_handoff verifier challenge;
-	// NULL for every other kind.
+	// NULL for every other kind. profile_id is the profile a delegated
+	// login_handoff acts as when redeemed; NULL for every other challenge.
 	CreateChallenge(ctx context.Context, arg CreateChallengeParams) (AuthChallenge, error)
 	// Queries over mod_users.auth_challenges: one-time codes and tokens. Only the
 	// hash of a code is stored. Challenges are not credentials.
@@ -165,6 +166,12 @@ type Querier interface {
 	//      'provider_required', or 'acr_too_low';
 	//   5. 'not_held' for an unknown credential.
 	CredentialProfileAvailability(ctx context.Context, arg CredentialProfileAvailabilityParams) (string, error)
+	// A JSON array of the non-secret per-kind columns of a principal's active
+	// passwords, active ssh keys and unrevoked api keys (never a hash), ordered by
+	// credential id. It goes through the SECURITY DEFINER function so a restricted
+	// application role needs no SELECT on cred_password, cred_ssh_key or
+	// cred_api_key.
+	CredentialSafeDetails(ctx context.Context, principalID int64) ([]byte, error)
 	DeleteAppClientOrigin(ctx context.Context, arg DeleteAppClientOriginParams) (int64, error)
 	// Departure cleanup: removes the party authorizations of every credential held
 	// by the departing principal.
@@ -259,7 +266,6 @@ type Querier interface {
 	// converge on the winner's key: read it back with GetSigningKey. Zero rows
 	// affected means another caller won.
 	InsertSigningKeyIfAbsent(ctx context.Context, privateKey []byte) (int64, error)
-	ListAPIKeysByPrincipal(ctx context.Context, principalID int64) ([]ListAPIKeysByPrincipalRow, error)
 	ListActiveCredentialsByPrincipal(ctx context.Context, principalID int64) ([]Credential, error)
 	ListActiveOIDCByPrincipal(ctx context.Context, principalID int64) ([]ListActiveOIDCByPrincipalRow, error)
 	ListActivePasswordsByPrincipal(ctx context.Context, principalID int64) ([]ListActivePasswordsByPrincipalRow, error)
@@ -284,8 +290,6 @@ type Querier interface {
 	// Return every provider override row, sorted by id for stable output.
 	ListOIDCProviders(ctx context.Context) ([]ListOIDCProvidersRow, error)
 	ListRefreshTokensByLineage(ctx context.Context, lineageUuid uuid.UUID) ([]SessionRefreshToken, error)
-	// Active keys only; revoked keys stay in ListCredentialsByPrincipal.
-	ListSSHKeysByPrincipal(ctx context.Context, principalID int64) ([]ListSSHKeysByPrincipalRow, error)
 	// Distinct amr values of the session's unrevoked factors.
 	ListSessionAMR(ctx context.Context, sessionID int64) ([]string, error)
 	// The factors with their credential and kind, for acr/amr derivation and the
@@ -322,6 +326,11 @@ type Querier interface {
 	// parent session in one statement and returns them. Children of any other
 	// parent are untouched.
 	RevokeDelegatedChildren(ctx context.Context, arg RevokeDelegatedChildrenParams) ([]Session, error)
+	// Ends the live direct (non-delegated) sessions of an app: the sessions that
+	// carry the app and no parent session. An app that becomes a client app holds
+	// only delegated sessions afterwards. Returns the revoked sessions; repeating
+	// it revokes nothing.
+	RevokeDirectSessionsOfApp(ctx context.Context, arg RevokeDirectSessionsOfAppParams) ([]Session, error)
 	// Ends the impersonation sessions started from a parent session.
 	RevokeImpersonationChildren(ctx context.Context, arg RevokeImpersonationChildrenParams) ([]Session, error)
 	// Only an unrevoked session is revoked (no row otherwise).
@@ -389,9 +398,10 @@ type Querier interface {
 	// Add a factor, or re-verify it (step-up). MF101 when the credential belongs to
 	// another principal.
 	UpsertSessionFactor(ctx context.Context, arg UpsertSessionFactorParams) (SessionFactor, error)
-	// Atomic rotation step: marks a live, unused token used. No row means the
-	// token is already used (reuse), expired, or unknown; the caller then looks it
-	// up with GetRefreshTokenByHash to tell the cases apart.
+	// Atomic rotation step: marks a live, unused token used. The caller reads the
+	// token with GetRefreshTokenByHash first, so no row here means the token
+	// expired after that read or a concurrent refresh used it first; the caller
+	// tells the two apart from the row it already holds.
 	UseRefreshToken(ctx context.Context, tokenHash string) (SessionRefreshToken, error)
 	UserHasVerifiedEmail(ctx context.Context, userID int64) (bool, error)
 }

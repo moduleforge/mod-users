@@ -26,9 +26,13 @@ const dummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA
 // costs the same as a wrong secret.
 var dummySecretHash = HashToken("dummy-client-secret")
 
-// ResolveApp maps an app slug to its id. "" is no app (0). An unknown or
-// archived app is an invalid-input error on field "app".
-func (s *SessionService) ResolveApp(ctx context.Context, slug string) (int64, error) {
+// ResolveSignInApp maps the app slug of a direct sign-in (password, email
+// code, guest, registration) to its id. "" is no app (0). An unknown or
+// archived app is an invalid-input error on field "app"; a registered client
+// app (one with a registered client origin) is ErrDirectSignInNotAllowed,
+// because its sessions are delegated children of a host session, created only
+// by authorize and the handoff.
+func (s *SessionService) ResolveSignInApp(ctx context.Context, slug string) (int64, error) {
 	slug = strings.TrimSpace(slug)
 	if slug == "" {
 		return 0, nil
@@ -40,7 +44,24 @@ func (s *SessionService) ResolveApp(ctx context.Context, slug string) (int64, er
 	if err != nil {
 		return 0, fmt.Errorf("sessions: resolve app: %w", err)
 	}
+	if err := refuseClientApp(ctx, s.q, app.ID); err != nil {
+		return 0, err
+	}
 	return app.ID, nil
+}
+
+// refuseClientApp returns ErrDirectSignInNotAllowed when appID has a
+// registered client origin (the test isHostAudienceSession and the CORS
+// allow-list use).
+func refuseClientApp(ctx context.Context, q usersdb.Querier, appID int64) error {
+	origins, err := q.ListAppClientOrigins(ctx, appID)
+	if err != nil {
+		return fmt.Errorf("sessions: list app client origins: %w", err)
+	}
+	if len(origins) > 0 {
+		return ErrDirectSignInNotAllowed
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -61,9 +82,15 @@ type LoginInput struct {
 
 // LoginWithPassword signs in with an email identifier and the password bound
 // to it, and starts a session (StartSessionInTx). Every credential failure
-// is ErrInvalidCredentials and costs one password verification. The
-// credential's last_used_at is touched.
+// is ErrInvalidCredentials and costs one password verification. The app is
+// resolved first (ResolveSignInApp), so an unknown app or a registered client
+// app is refused before any password is verified. The credential's
+// last_used_at is touched.
 func (s *SessionService) LoginWithPassword(ctx context.Context, in LoginInput) (TokenResponse, error) {
+	appID, err := s.ResolveSignInApp(ctx, in.AppSlug)
+	if err != nil {
+		return TokenResponse{}, err
+	}
 	canon := CanonicalizeEmail(in.Email)
 	row, err := s.q.GetActivePasswordLogin(ctx, usersdb.GetActivePasswordLoginParams{
 		Kind: IdentifierKindEmail, ValueCanon: canon,
@@ -82,15 +109,20 @@ func (s *SessionService) LoginWithPassword(ctx context.Context, in LoginInput) (
 	if !ok {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
-	return s.signIn(ctx, row.Credential, in)
+	return s.signIn(ctx, row.Credential, appID, in)
 }
 
 // LoginWithEmailCode signs in with an email identifier and a code previously
 // sent by RequestLoginCode, through the identifier's email_otp credential.
 // Every failure (unknown email, no email_otp credential, wrong or exhausted
 // code) is ErrInvalidCredentials; the code's attempt counter is the
-// ChallengeService's.
+// ChallengeService's. The app is resolved first (ResolveSignInApp), so a
+// refused app leaves the code unconsumed and its attempts uncounted.
 func (s *SessionService) LoginWithEmailCode(ctx context.Context, in LoginInput) (TokenResponse, error) {
+	appID, err := s.ResolveSignInApp(ctx, in.AppSlug)
+	if err != nil {
+		return TokenResponse{}, err
+	}
 	identifier, otp, err := s.emailOTPFor(ctx, CanonicalizeEmail(in.Email))
 	if err != nil {
 		return TokenResponse{}, err
@@ -109,14 +141,19 @@ func (s *SessionService) LoginWithEmailCode(ctx context.Context, in LoginInput) 
 		}
 		return TokenResponse{}, err
 	}
-	return s.signIn(ctx, otp, in)
+	return s.signIn(ctx, otp, appID, in)
 }
 
 // LoginWithDeviceToken signs a guest back in with the device token its anon
 // credential was issued with (POST /v1/auth/anonymous with device_token). The
 // token must belong to an active anon credential registered for deviceID;
-// anything else is ErrInvalidCredentials.
+// anything else is ErrInvalidCredentials. The app is resolved first
+// (ResolveSignInApp), before the token is looked up.
 func (s *SessionService) LoginWithDeviceToken(ctx context.Context, deviceID, token, appSlug string) (TokenResponse, error) {
+	appID, err := s.ResolveSignInApp(ctx, appSlug)
+	if err != nil {
+		return TokenResponse{}, err
+	}
 	row, err := s.q.GetActiveAnonByTokenHash(ctx, HashToken(token))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TokenResponse{}, ErrInvalidCredentials
@@ -127,7 +164,7 @@ func (s *SessionService) LoginWithDeviceToken(ctx context.Context, deviceID, tok
 	if row.DeviceID != strings.TrimSpace(deviceID) {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
-	return s.signIn(ctx, row.Credential, LoginInput{AppSlug: appSlug})
+	return s.signIn(ctx, row.Credential, appID, LoginInput{})
 }
 
 // emailOTPFor returns the email identifier with value canon and its active
@@ -155,14 +192,12 @@ func (s *SessionService) emailOTPFor(ctx context.Context, canon string) (usersdb
 	return identifier, otp.Credential, nil
 }
 
-// signIn starts a session for a verified credential in its own transaction.
-func (s *SessionService) signIn(ctx context.Context, cred usersdb.Credential, in LoginInput) (TokenResponse, error) {
-	appID, err := s.ResolveApp(ctx, in.AppSlug)
-	if err != nil {
-		return TokenResponse{}, err
-	}
+// signIn starts a session for a verified credential in its own transaction,
+// signed in to appID (resolved by ResolveSignInApp before the credential was
+// checked; 0 for none).
+func (s *SessionService) signIn(ctx context.Context, cred usersdb.Credential, appID int64, in LoginInput) (TokenResponse, error) {
 	var resp TokenResponse
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		resp, err = s.StartSessionInTx(ctx, tx, StartSessionInput{
 			PrincipalID:                cred.PrincipalID,
@@ -224,11 +259,25 @@ func (s *SessionService) RequestLoginCode(ctx context.Context, email string) err
 // lineage and expires AUTH_SESSION_IDLE_TIMEOUT from now.
 //
 // Errors: ErrRefreshReuse (after revoking the whole session with reason
-// refresh_reuse, committed) when the token was already used; ErrSessionRevoked
-// for an unknown or expired token or a session that is not live (a
-// delegated child whose parent is revoked or expired included); the
-// profile's unavailability (ProfileUnavailable, ErrAppLoginNotGranted), in
-// which case the rotation is rolled back and the token stays usable.
+// refresh_reuse, committed) when the token was already used, whatever the
+// lineage's failure count; ErrSessionRevoked for an unknown or expired token
+// or a session that is not live (a delegated child whose parent is revoked or
+// expired included); the profile's unavailability (ProfileUnavailable,
+// ErrAppLoginNotGranted), in which case the rotation is rolled back and the
+// token stays usable; ErrRefreshLineageLimited, before any write, when an
+// unspent token's lineage has taken AUTH_REFRESH_FAILURE_LIMIT failed
+// refreshes in the current one-minute window.
+//
+// The lineage limit counts failed attempts only, and only once the presented
+// token resolves to a stored refresh token: an unknown token counts toward no
+// lineage, and a successful refresh never counts, so a guessed token cannot
+// lock the holder out. Whoever holds a token of the lineage, a stale one
+// included, can exhaust it for one window by failing refreshes, which refuses
+// the lineage's unspent tokens with ErrRefreshLineageLimited; a spent token is
+// never limited, because replaying it always triggers reuse revocation. Every
+// refusal above except an internal error counts as a failure. The limit
+// check and the failure record are not atomic, so concurrent failures can
+// overshoot the limit slightly.
 func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profileUUID uuid.UUID) (TokenResponse, error) {
 	if refreshToken == "" {
 		return TokenResponse{}, ErrSessionRevoked
@@ -237,23 +286,35 @@ func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profi
 	var (
 		resp  TokenResponse
 		reuse bool
+		// lineage is the presented token's lineage once it resolves.
+		lineage uuid.UUID
 	)
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		q := s.usersQ(tx)
+		presented, err := q.GetRefreshTokenByHash(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSessionRevoked
+		}
+		if err != nil {
+			return fmt.Errorf("sessions: look up refresh token: %w", err)
+		}
+		lineage = presented.LineageUuid
+		if presented.UsedAt != nil {
+			reuse = true
+			return s.revokeForReuse(ctx, tx, q, presented.SessionID)
+		}
+		if s.refreshLineageExhausted(presented.LineageUuid) {
+			return ErrRefreshLineageLimited
+		}
 		used, err := q.UseRefreshToken(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
-			prior, err := q.GetRefreshTokenByHash(ctx, hash)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrSessionRevoked
-			}
-			if err != nil {
-				return fmt.Errorf("sessions: look up refresh token: %w", err)
-			}
-			if prior.UsedAt == nil {
+			// The presented row was unused when read: either it has
+			// expired, or a concurrent refresh used it first.
+			if !presented.ExpiresAt.Time.After(s.now()) {
 				return ErrSessionRevoked // expired
 			}
 			reuse = true
-			return s.revokeForReuse(ctx, tx, q, prior.SessionID)
+			return s.revokeForReuse(ctx, tx, q, presented.SessionID)
 		}
 		if err != nil {
 			return fmt.Errorf("sessions: use refresh token: %w", err)
@@ -300,12 +361,23 @@ func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profi
 		return err
 	})
 	if reuse && err == nil {
-		return TokenResponse{}, ErrRefreshReuse
+		err = ErrRefreshReuse
 	}
 	if err != nil {
+		if lineage != uuid.Nil && refreshFailure(err) {
+			s.recordRefreshFailure(lineage)
+		}
 		return TokenResponse{}, err
 	}
 	return resp, nil
+}
+
+// refreshFailure reports whether a Refresh error is a refusal of the
+// presented token or profile, which counts toward the lineage's failure limit,
+// rather than an internal error.
+func refreshFailure(err error) bool {
+	var ae *AuthError
+	return errors.As(err, &ae) || isStepUpRequired(err)
 }
 
 // revokeForReuse revokes the session of a reused refresh token with reason
@@ -330,7 +402,8 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 
 // ExchangeHandoff redeems a login_handoff code (decision U7) once: it
 // consumes the challenge, checks its session is live, mints a refresh lineage
-// for the tab and runs the landing chain (the session's factor credential's
+// for the tab and lands: on the challenge's profile when it carries one
+// (landHandoff), else, for a non-delegated session only, by the landing chain (the session's factor credential's
 // default profile, the user's default, the personal profile, the only
 // available profile) with the app's invite-only gate. The `login` observation
 // was written when the session was created (CreateSessionInTx, DelegateInTx).
@@ -344,19 +417,35 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 // The code is bound to the browser that started the flow: the challenge stored
 // with it is the SHA-256 of a verifier only that browser holds, and the exchange
 // must present the verifier. The verifier is checked, in constant time, inside
-// the same transaction as the consumption, and a wrong or malformed verifier
-// still spends the code: each code admits one verifier attempt.
+// the same transaction as the consumption.
 //
-// Errors: ErrInvalidCredentials for an unknown, expired or spent code, or a
-// missing, malformed or wrong verifier (indistinguishable); ErrSessionRevoked
-// when the session, or a delegated child's parent, is not live.
+// The code is single use: every redemption attempt that reaches a matching
+// code spends it, whatever the outcome (a wrong or malformed verifier, a dead
+// session, a refusing app gate, an unavailable profile, a success), except an
+// internal error, which rolls the consumption back so a transient failure does
+// not burn a code a correct client could still redeem. A refusal commits the
+// consumption and nothing else: no refresh lineage, no host cookie, no
+// observation. A request with no verifier is refused before the code is read
+// and leaves it usable.
+//
+// Errors: ErrInvalidCredentials for an unknown, expired or spent code, a
+// missing, malformed or wrong verifier, or a code with no session
+// (indistinguishable); ErrSessionRevoked when the session, or a delegated
+// child's parent, is not live; ProfileUnavailable when the challenge's profile
+// is not available or not admitted by the app gate, or a delegated child's
+// code carries no profile; ErrAppLoginNotGranted when
+// the app's invite-only gate admits none of the session's profiles; the app
+// gate's step-up action when it demands one.
 func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier string) (TokenResponse, error) {
 	if verifier == "" {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
 	var (
-		resp  TokenResponse
-		spent bool
+		resp TokenResponse
+		// refused is the refusal of a consumed code. The closure records it and
+		// returns nil, so the transaction commits the consumption, and it is
+		// returned after the commit. It is set only before any other write.
+		refused error
 	)
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		q := s.usersQ(tx)
@@ -368,12 +457,12 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 			return err
 		}
 		if !localauth.VerifyHandoff(verifier, ch.BindingHash) {
-			// Commit the consumption: the failed attempt spends the code.
-			spent = true
+			refused = ErrInvalidCredentials
 			return nil
 		}
 		if ch.SessionID == 0 {
-			return ErrInvalidCredentials
+			refused = ErrInvalidCredentials
+			return nil
 		}
 		sess, err := q.GetSessionByID(ctx, ch.SessionID)
 		if err != nil {
@@ -382,7 +471,8 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 		if live, err := s.sessionLive(ctx, q, sess); err != nil {
 			return err
 		} else if !live {
-			return ErrSessionRevoked
+			refused = ErrSessionRevoked
+			return nil
 		}
 		sc, err := s.loadSessionContext(ctx, tx, sess)
 		if err != nil {
@@ -392,19 +482,13 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 		if err != nil {
 			return fmt.Errorf("sessions: load user: %w", err)
 		}
-		credDefault, err := factorDefaultProfile(ctx, q, sess.ID)
+		landed, views, refusal, err := s.landHandoff(ctx, tx, q, sc, sess, user, ch.ProfileID)
 		if err != nil {
 			return err
 		}
-		landed, views, err := s.land(ctx, tx, sc, landingInput{
-			credentialDefaultProfileID: credDefault,
-			userDefaultProfileID:       user.DefaultProfileID.Int64,
-		})
-		if err != nil {
-			return err
-		}
-		if landed == nil && sc.inviteOnly && !anyAvailable(views) && anyGateLocked(views) {
-			return ErrAppLoginNotGranted
+		if refusal != nil {
+			refused = refusal
+			return nil
 		}
 		refresh, err := s.mintRefreshInTx(ctx, q, sess, uuid.New())
 		if err != nil {
@@ -420,10 +504,73 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 	if err != nil {
 		return TokenResponse{}, err
 	}
-	if spent {
-		return TokenResponse{}, ErrInvalidCredentials
+	if refused != nil {
+		return TokenResponse{}, refused
 	}
 	return resp, nil
+}
+
+// landHandoff chooses the profile a redeemed handoff acts as. A code that
+// carries a profile (a delegated code: the profile the host token acted as and
+// the confirmation named) lands on exactly that profile when it is available
+// to the session and admitted by the app gate; otherwise refusal is
+// ProfileUnavailable and nothing else is tried, because a fallback could land
+// on a profile broader than the confirmed one. A delegated child's code with no
+// profile is refused as ProfileUnavailable("not_held") too: the landing chain
+// never runs for a delegated child. A non-delegated code (an OIDC sign-in) runs
+// the landing chain with the app's invite-only gate, whose refusal is
+// ErrAppLoginNotGranted. A step-up action the app gate demands is a
+// refusal too. err is an internal error only. The caller commits the code's
+// consumption on a non-nil refusal and rolls it back on a non-nil err.
+func (s *SessionService) landHandoff(ctx context.Context, tx pgx.Tx, q usersdb.Querier, sc sessionContext, sess usersdb.Session, user usersdb.User, profileID int64) (landed *ProfileView, views []ProfileView, refusal, err error) {
+	if profileID != 0 {
+		views, err = s.sessionViews(ctx, tx, sc)
+		if err != nil {
+			refusal, err = gateRefusal(err)
+			return nil, nil, refusal, err
+		}
+		v, ok := findViewByID(views, profileID)
+		switch {
+		case !ok:
+			return nil, views, ProfileUnavailable("not_held"), nil
+		case !v.Available:
+			reason := "not_held"
+			if v.Lock != nil {
+				reason = v.Lock.Reason
+			}
+			return nil, views, ProfileUnavailable(reason), nil
+		}
+		return &v, views, nil, nil
+	}
+	if sess.ParentSessionID.Valid {
+		return nil, nil, ProfileUnavailable("not_held"), nil
+	}
+	credDefault, err := factorDefaultProfile(ctx, q, sess.ID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	landed, views, err = s.land(ctx, tx, sc, landingInput{
+		credentialDefaultProfileID: credDefault,
+		userDefaultProfileID:       user.DefaultProfileID.Int64,
+	})
+	if err != nil {
+		refusal, err = gateRefusal(err)
+		return nil, nil, refusal, err
+	}
+	if landed == nil && sc.inviteOnly && !anyAvailable(views) && anyGateLocked(views) {
+		return nil, nil, ErrAppLoginNotGranted, nil
+	}
+	return landed, views, nil, nil
+}
+
+// gateRefusal splits an error from listing the session's profiles: the step-up
+// action the app's login gate demands is a refusal, anything else is an
+// internal error.
+func gateRefusal(err error) (refusal, internal error) {
+	if isStepUpRequired(err) {
+		return err, nil
+	}
+	return nil, err
 }
 
 // factorDefaultProfile returns the default_profile_id of the session's first

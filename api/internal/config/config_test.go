@@ -1,10 +1,12 @@
 package config_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -473,4 +475,40 @@ func TestLoad(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestLoad_TrustedProxiesWarning(t *testing.T) {
+	const marker = "AUTH_TRUSTED_PROXIES is empty"
+	cases := []struct {
+		mode, proxies string
+		wantWarn      bool
+	}{
+		{"serverless", "", true},
+		{"k8s", "", true},
+		{"local", "", false},
+		{"container-host", "", false},
+		{"serverless", "10.0.0.0/8", false},
+		{"k8s", "10.0.0.1", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.mode+"/"+tc.proxies, func(t *testing.T) {
+			clearProviderEnv(t)
+			setEnv(t, requiredEnv)
+			t.Setenv("DEPLOY_MODE", tc.mode)
+			t.Setenv("CORS_ORIGINS", "")
+			t.Setenv("AUTH_TRUSTED_PROXIES", tc.proxies)
+
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			if _, err := config.Load(); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got := strings.Contains(buf.String(), marker); got != tc.wantWarn {
+				t.Fatalf("warning present = %v, want %v; log: %s", got, tc.wantWarn, buf.String())
+			}
+		})
+	}
 }

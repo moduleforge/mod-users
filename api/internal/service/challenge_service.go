@@ -66,7 +66,10 @@ type Challenge struct {
 	SessionID    int64
 	// BindingHash is the verifier challenge of a login_handoff; "" for any other
 	// kind.
-	BindingHash    string
+	BindingHash string
+	// ProfileID is the entity id of the profile a delegated login_handoff acts
+	// as when redeemed; 0 when the challenge carries none.
+	ProfileID      int64
 	ExpiresAt      time.Time
 	ConsumedAt     *time.Time
 	FailedAttempts int32
@@ -77,8 +80,8 @@ func toChallenge(r usersdb.AuthChallenge) Challenge {
 		ID: r.ID, UUID: r.Uuid, Kind: r.Kind,
 		PrincipalID: r.PrincipalID.Int64, IdentifierID: r.IdentifierID.Int64,
 		CredentialID: r.CredentialID.Int64, SessionID: r.SessionID.Int64,
-		BindingHash: r.BindingHash.String,
-		ExpiresAt:   r.ExpiresAt.Time, ConsumedAt: r.ConsumedAt, FailedAttempts: r.FailedAttempts,
+		BindingHash: r.BindingHash.String, ProfileID: r.ProfileID.Int64,
+		ExpiresAt: r.ExpiresAt.Time, ConsumedAt: r.ConsumedAt, FailedAttempts: r.FailedAttempts,
 	}
 }
 
@@ -205,13 +208,18 @@ type IssueTokenInput struct {
 	// BindingHash is the browser's handoff challenge (base64url SHA-256 of its
 	// verifier). Required for, and only used by, a login_handoff token.
 	BindingHash string
+	// ProfileID is the entity id of the profile a delegated login_handoff acts
+	// as when redeemed; 0 means none (the redemption lands by the landing
+	// chain). Only a login_handoff may carry one.
+	ProfileID int64
 }
 
 // IssueTokenInTx mints a 256-bit opaque token. A login_handoff token is
 // single use and lives 60 s; it is created without a cooldown (one per OIDC
 // callback) and carries in.BindingHash, the challenge its redeemer must answer
 // with a verifier (ExchangeHandoff); a login_handoff without a valid challenge
-// is refused. A password_reset token goes through the cooldown function with
+// is refused. in.ProfileID binds a login_handoff to the profile its redemption
+// acts as; a profile on any other kind is a programming error. A password_reset token goes through the cooldown function with
 // CodeCooldown (ErrChallengeCooldown inside the window).
 func (s *ChallengeService) IssueTokenInTx(ctx context.Context, tx pgx.Tx, in IssueTokenInput) (IssuedChallenge, error) {
 	if !tokenKinds[in.Kind] {
@@ -219,6 +227,9 @@ func (s *ChallengeService) IssueTokenInTx(ctx context.Context, tx pgx.Tx, in Iss
 	}
 	if in.Kind == ChallengeLoginHandoff && !localauth.ValidHandoffChallenge(in.BindingHash) {
 		return IssuedChallenge{}, invalidField("binding_hash", "users.handoff_challenge_invalid", "a handoff requires a valid challenge")
+	}
+	if in.ProfileID != 0 && in.Kind != ChallengeLoginHandoff {
+		return IssuedChallenge{}, errors.New("challenges: only a login_handoff challenge carries a profile")
 	}
 	token, err := randomHex(32)
 	if err != nil {
@@ -237,6 +248,7 @@ func (s *ChallengeService) IssueTokenInTx(ctx context.Context, tx pgx.Tx, in Iss
 			CodeHash:     hash,
 			ExpiresAt:    timestamptz(s.now().Add(HandoffTTL)),
 			BindingHash:  pgtype.Text{String: in.BindingHash, Valid: true},
+			ProfileID:    nullableInt8(nullIfZero(in.ProfileID)),
 		})
 	} else {
 		ttl := in.TTL

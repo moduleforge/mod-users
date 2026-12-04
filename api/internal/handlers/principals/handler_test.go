@@ -8,12 +8,14 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/moduleforge/mod-users/api/internal/config"
 )
 
 func TestRegisterPrincipalRoutes(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterPrincipalRoutes(r, NewPrincipalsHandler(nil))
+	RegisterPrincipalRoutes(r, NewPrincipalsHandler(nil, nil))
 	var got []string
 	if err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		got = append(got, method+" "+route)
@@ -36,7 +38,7 @@ func TestRegisterPrincipalRoutes(t *testing.T) {
 func TestRoutesOutsideRequireAuthAreServerErrors(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	RegisterPrincipalRoutes(r, NewPrincipalsHandler(nil)) // nil service: never reached
+	RegisterPrincipalRoutes(r, NewPrincipalsHandler(nil, nil)) // nil service: never reached
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/"},
 		{http.MethodGet, "/00000000-0000-0000-0000-000000000001"},
@@ -79,5 +81,57 @@ func TestQueryInt32(t *testing.T) {
 				t.Fatalf("queryInt32 = %d, %v; want %d, err %v", got, err, tc.want, tc.wantErr)
 			}
 		})
+	}
+}
+
+var principalReadRoutes = []string{"GET /", "GET /{uuid}", "GET /{uuid}/credentials"}
+
+var principalWriteRoutes = []struct{ method, path string }{
+	{http.MethodPost, "/00000000-0000-0000-0000-000000000001/disable"},
+	{http.MethodPost, "/00000000-0000-0000-0000-000000000001/enable"},
+	{http.MethodPost, "/00000000-0000-0000-0000-000000000001/credentials/api-keys"},
+	{http.MethodPost, "/00000000-0000-0000-0000-000000000001/credentials/ssh-keys"},
+	{http.MethodDelete, "/00000000-0000-0000-0000-000000000001/credentials/00000000-0000-0000-0000-000000000002"},
+}
+
+// A client app mounts only the principal reads; every write answers 404.
+func TestRegisterPrincipalRoutesRemoteHostMountsOnlyReads(t *testing.T) {
+	t.Parallel()
+	remote := &config.RemoteHost{APIBaseURL: "https://host.example.com", ClientID: "app-todo"}
+	r := chi.NewRouter()
+	RegisterPrincipalRoutes(r, NewPrincipalsHandler(nil, remote))
+	var got []string
+	if err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		got = append(got, method+" "+route)
+		return nil
+	}); err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	want := append([]string(nil), principalReadRoutes...)
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("routes:\n got %v\nwant %v", got, want)
+	}
+	for _, rt := range principalWriteRoutes {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`)))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s: status = %d, want 404", rt.method, rt.path, rec.Code)
+		}
+	}
+}
+
+// A local host mounts every write route alongside the reads.
+func TestRegisterPrincipalRoutesLocalHostMountsTheWrites(t *testing.T) {
+	t.Parallel()
+	r := chi.NewRouter()
+	RegisterPrincipalRoutes(r, NewPrincipalsHandler(nil, nil))
+	for _, rt := range principalWriteRoutes {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`)))
+		if rec.Code == http.StatusNotFound {
+			t.Errorf("%s %s: not mounted on a local host", rt.method, rt.path)
+		}
 	}
 }

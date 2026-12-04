@@ -43,7 +43,8 @@ func loadWith(t *testing.T, extra map[string]string) (*config.Config, error) {
 		"AUTH_ACCESS_TOKEN_TTL", "AUTH_SESSION_MAX_AGE", "AUTH_SESSION_IDLE_TIMEOUT",
 		"AUTH_CLIENT_CREDENTIALS_TTL", "AUTH_IMPERSONATION_TTL", "AUTH_IMPERSONATION_MAX",
 		"AUTH_SELF_SERVICE_MAX_AUTH_AGE", "AUTH_DEFAULT_AUDIENCE", "AUTH_ACCEPTED_AUDIENCES", "AUTH_HOST_URL",
-		"AUTH_AUTHORIZE_RATE_LIMIT",
+		"AUTH_AUTHORIZE_RATE_LIMIT", "AUTH_HANDOFF_RATE_LIMIT", "AUTH_HANDOFF_CODE_RATE_LIMIT",
+		"AUTH_TOKEN_RATE_LIMIT", "AUTH_REFRESH_FAILURE_LIMIT", "AUTH_TRUSTED_PROXIES",
 	} {
 		t.Setenv(k, "")
 	}
@@ -195,6 +196,12 @@ func TestLoadAuthLifetimesAndAudiences(t *testing.T) {
 		"blank default audience":  {map[string]string{"AUTH_DEFAULT_AUDIENCE": "   "}, "AUTH_DEFAULT_AUDIENCE"},
 		"zero authorize limit":    {map[string]string{"AUTH_AUTHORIZE_RATE_LIMIT": "0"}, "AUTH_AUTHORIZE_RATE_LIMIT"},
 		"non-numeric authorize":   {map[string]string{"AUTH_AUTHORIZE_RATE_LIMIT": "many"}, "AUTH_AUTHORIZE_RATE_LIMIT"},
+		"zero handoff limit":      {map[string]string{"AUTH_HANDOFF_RATE_LIMIT": "0"}, "AUTH_HANDOFF_RATE_LIMIT"},
+		"negative code limit":     {map[string]string{"AUTH_HANDOFF_CODE_RATE_LIMIT": "-3"}, "AUTH_HANDOFF_CODE_RATE_LIMIT"},
+		"non-numeric token limit": {map[string]string{"AUTH_TOKEN_RATE_LIMIT": "lots"}, "AUTH_TOKEN_RATE_LIMIT"},
+		"zero refresh failures":   {map[string]string{"AUTH_REFRESH_FAILURE_LIMIT": "0"}, "AUTH_REFRESH_FAILURE_LIMIT"},
+		"malformed proxy":         {map[string]string{"AUTH_TRUSTED_PROXIES": "10.0.0.0/8, not-an-ip"}, "AUTH_TRUSTED_PROXIES"},
+		"proxy prefix too long":   {map[string]string{"AUTH_TRUSTED_PROXIES": "10.0.0.0/33"}, "AUTH_TRUSTED_PROXIES"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadWith(t, tc.env)
@@ -220,5 +227,43 @@ func TestLoadAuthorizeRateLimit(t *testing.T) {
 	}
 	if cfg.Auth.AuthorizeRateLimit != 7 {
 		t.Errorf("AuthorizeRateLimit = %d, want 7", cfg.Auth.AuthorizeRateLimit)
+	}
+}
+
+func TestLoadHandoffAndTokenRateLimits(t *testing.T) {
+	_, pemStr := genEd25519PEM(t)
+	cfg, err := loadWith(t, map[string]string{"JWT_SIGNING_KEY": pemStr})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a := cfg.Auth
+	if a.HandoffRateLimit != config.DefaultHandoffRateLimit || a.HandoffCodeRateLimit != config.DefaultHandoffCodeRateLimit ||
+		a.TokenRateLimit != config.DefaultTokenRateLimit || a.RefreshFailureLimit != config.DefaultRefreshFailureLimit {
+		t.Errorf("defaults = %d/%d/%d/%d", a.HandoffRateLimit, a.HandoffCodeRateLimit, a.TokenRateLimit, a.RefreshFailureLimit)
+	}
+	if a.TrustedProxies != nil {
+		t.Errorf("default TrustedProxies = %v, want none", a.TrustedProxies)
+	}
+	cfg, err = loadWith(t, map[string]string{
+		"JWT_SIGNING_KEY":              pemStr,
+		"AUTH_HANDOFF_RATE_LIMIT":      " 11 ",
+		"AUTH_HANDOFF_CODE_RATE_LIMIT": "2",
+		"AUTH_TOKEN_RATE_LIMIT":        "33",
+		"AUTH_REFRESH_FAILURE_LIMIT":   "4",
+		"AUTH_TRUSTED_PROXIES":         " 10.1.2.3/8, 2001:db8::1 ,,192.0.2.7",
+	})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a = cfg.Auth
+	if a.HandoffRateLimit != 11 || a.HandoffCodeRateLimit != 2 || a.TokenRateLimit != 33 || a.RefreshFailureLimit != 4 {
+		t.Errorf("overrides = %d/%d/%d/%d", a.HandoffRateLimit, a.HandoffCodeRateLimit, a.TokenRateLimit, a.RefreshFailureLimit)
+	}
+	var got []string
+	for _, p := range a.TrustedProxies {
+		got = append(got, p.String())
+	}
+	if strings.Join(got, ",") != "10.0.0.0/8,2001:db8::1/128,192.0.2.7/32" {
+		t.Errorf("TrustedProxies = %v", got)
 	}
 }

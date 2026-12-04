@@ -49,6 +49,15 @@ func (h *SessionHandler) requireBearer(next http.Handler) http.Handler {
 	return localauth.NewRequireSessionAuth(h.authn)(next)
 }
 
+// requireAuthorizeBearer is requireBearer for the authorize gate: every
+// verification failure is 401 unauthenticated.
+func (h *SessionHandler) requireAuthorizeBearer(next http.Handler) http.Handler {
+	if h.authn == nil {
+		return next
+	}
+	return localauth.NewRequireAuthorizeBearerAuth(h.authn)(next)
+}
+
 // hostSessionGate is the authentication of the two endpoints that read the
 // host cookie, POST /v1/session/authorize and POST /v1/session/logout, and of
 // no other route.
@@ -58,8 +67,9 @@ func (h *SessionHandler) requireBearer(next http.Handler) http.Handler {
 //     carrying the host cookie. A failure is 403 forbidden; no bearer is
 //     verified and no cookie is read.
 //  2. A request presenting a bearer (an Authorization header) authenticates
-//     with it alone; a bearer that fails verification is 401 and never falls
-//     back to the cookie.
+//     with it alone; a bearer that fails verification is 401 (unauthenticated on
+//     authorize, the shared codes on logout) and never falls back to the
+//     cookie.
 //  3. Otherwise a request carrying exactly one host cookie authenticates with
 //     the live host session it resolves. More than one host cookie, or one
 //     that resolves no live host session, is 401 unauthenticated.
@@ -71,6 +81,9 @@ func (h *SessionHandler) requireBearer(next http.Handler) http.Handler {
 func (h *SessionHandler) hostSessionGate(kind gateKind) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		bearer := h.requireBearer(next)
+		if kind == gateAuthorize {
+			bearer = h.requireAuthorizeBearer(next)
+		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if kind == gateAuthorize {
 				w.Header().Set("Cache-Control", "no-store")

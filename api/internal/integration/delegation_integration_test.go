@@ -10,6 +10,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -309,7 +310,7 @@ func TestDelegation_LoginGateAtDelegationAndRedemption(t *testing.T) {
 	_, code, _ := env.authorize(t, host.access(), authorizeReq(c.slug, "s")).redirect(t)
 	env.exec(t, "remove grant", `DELETE FROM grants WHERE actor_id = $1 AND target_id = $2`, personal, c.id)
 	env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code)).
-		wantError(t, http.StatusForbidden, "users.app_login_not_granted", "")
+		wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "app_login_not_granted")
 	// And on the child's next request (the per-request gate).
 	env.do(t, http.MethodGet, "/v1/session", tk.access(), nil).
 		wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "app_login_not_granted")
@@ -327,10 +328,12 @@ func TestDelegation_OnlyAHostSessionCanAuthorize(t *testing.T) {
 		env.authorize(t, child.access(), authorizeReq(slug, "s")).
 			wantError(t, http.StatusForbidden, "forbidden", "users.delegation_not_allowed")
 	}
-	// A session signed in directly to a client app carries the client's
-	// audience and cannot authorize either.
-	direct := env.loginRaw(t, a.Email, a.Password, map[string]string{"app": c.slug}).wantStatus(t, http.StatusOK).tok(t)
-	env.authorize(t, direct.access(), authorizeReq(other.slug, "s")).
+	// A client-audience session is always a delegated child (a direct sign-in
+	// naming a client app is refused); a third app's child cannot authorize
+	// for the other app either.
+	third := env.seedClient(t, false)
+	thirdChild := env.delegate(t, host.access(), third)
+	env.authorize(t, thirdChild.access(), authorizeReq(other.slug, "s")).
 		wantError(t, http.StatusForbidden, "forbidden", "users.delegation_not_allowed")
 
 	// An impersonation cannot authorize.
@@ -343,7 +346,7 @@ func TestDelegation_OnlyAHostSessionCanAuthorize(t *testing.T) {
 
 	// A revoked host session cannot authorize.
 	env.do(t, http.MethodPost, "/v1/session/logout", host.access(), nil).wantStatus(t, http.StatusNoContent)
-	env.authorize(t, host.access(), authorizeReq(other.slug, "s")).wantStatus(t, http.StatusUnauthorized)
+	env.authorize(t, host.access(), authorizeReq(other.slug, "s")).wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 
 	if n := env.scanInt64(t, "children of refused sources", `
 SELECT count(*) FROM mod_users.sessions WHERE app_id = $1 AND parent_session_id IS NOT NULL`, other.id); n != 0 {
@@ -519,7 +522,11 @@ func TestDelegation_AuthorizeIsRateLimitedPerHostSession(t *testing.T) {
 	for i := 0; i < limit; i++ {
 		env.authorize(t, host.access(), authorizeReq("no-such-"+uniq("app"), "s")).wantStatus(t, http.StatusForbidden)
 	}
-	env.authorize(t, host.access(), authorizeReq(c.slug, "s")).wantError(t, http.StatusTooManyRequests, "rate_limited", "")
+	limited := env.authorize(t, host.access(), authorizeReq(c.slug, "s"))
+	limited.wantError(t, http.StatusTooManyRequests, "rate_limited", "")
+	if secs, err := strconv.Atoi(limited.header.Get("Retry-After")); err != nil || secs < 1 || secs > 60 {
+		t.Fatalf("Retry-After = %q, want integer seconds in [1, 60]", limited.header.Get("Retry-After"))
+	}
 	// Another host session keeps its own budget.
 	env.authorize(t, other.access(), authorizeReq(c.slug, "s")).wantStatus(t, http.StatusOK)
 }

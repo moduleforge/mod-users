@@ -178,7 +178,9 @@ func (h *OIDCHandler) signInInTx(ctx context.Context, tx pgx.Tx, res localauth.R
 	}
 
 	// CreateSessionInTx writes the `login` observation with the unauthenticated
-	// flow's AuthContext (API surface section 10.1).
+	// flow's AuthContext (API surface section 10.1). An OIDC sign-in never
+	// carries an app: the session is a host-audience session, and a client app
+	// gets its own session by delegation (authorize, then the handoff).
 	ref, err := h.sessions.CreateSessionInTx(ctx, tx, svc.StartSessionInput{
 		PrincipalID:                principalID,
 		Factors:                    []svc.Factor{{CredentialID: credentialID, AssertedACR: policy.AssertedACR(id)}},

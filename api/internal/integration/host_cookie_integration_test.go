@@ -238,14 +238,16 @@ func TestHostCookie_SetOnHostSignIn(t *testing.T) {
 	r = env.hostSignIn(t, "/v1/auth/handoff", handoffBody(frag.Get("handoff"))).wantStatus(t, http.StatusOK)
 	r.hostCookieValue(t, env.sessionRow(t, r.tok(t).Session.UUID).ExpiresAt.Time)
 
-	// A session signed in to a client app carries the client's audience: no
-	// cookie, and no reference row.
-	c := env.seedClient(t, false)
-	r = env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password, "app": c.slug}).
+	// A session signed in to an app with no registered origin (not the host's
+	// default audience) carries that app's audience: no cookie, and no
+	// reference row. A registered client app refuses the sign-in outright.
+	otherApp := uniq("hc-other-")
+	env.seedApp(t, otherApp, false)
+	r = env.hostSignIn(t, "/v1/auth/login", map[string]string{"email": a.Email, "password": a.Password, "app": otherApp}).
 		wantStatus(t, http.StatusOK)
-	r.wantNoHostCookie(t, "a client-audience sign-in")
+	r.wantNoHostCookie(t, "another audience's sign-in")
 	if env.cookieDigestOf(t, r.tok(t).Session.UUID) != nil {
-		t.Error("a client-audience session holds a host cookie reference")
+		t.Error("another audience's session holds a host cookie reference")
 	}
 
 	// Refresh, fork and switch create no new host session and set nothing.
@@ -550,8 +552,9 @@ func TestHostCookie_ResolvesOnlyALiveHostSession(t *testing.T) {
 
 	// A host session without the host's audience (a reference planted by
 	// hand) goes through the bearer path's checks and is refused.
-	other := env.seedClient(t, false)
-	direct := env.loginRaw(t, d.Email, d.Password, map[string]string{"app": other.slug}).wantStatus(t, http.StatusOK).tok(t)
+	other := uniq("hc-other-")
+	env.seedApp(t, other, false)
+	direct := env.loginRaw(t, d.Email, d.Password, map[string]string{"app": other}).wantStatus(t, http.StatusOK).tok(t)
 	planted := strings.Repeat("B", 43)
 	digest := sha256.Sum256([]byte(planted))
 	env.exec(t, "plant", `INSERT INTO mod_users.host_session_cookies (session_id, cookie_hash) VALUES ($1, $2)`,
@@ -576,9 +579,10 @@ func TestHostCookie_BearerTakesPrecedence(t *testing.T) {
 		t.Errorf("the cookie's session was delegated (%d children)", n)
 	}
 	// A bearer that fails verification never falls back to the cookie.
-	env.hostCall(t, "/v1/session/authorize", "not-a-token", confirmReq(c.slug, "s"), sameOrigin, cookieA).wantStatus(t, http.StatusUnauthorized)
+	env.hostCall(t, "/v1/session/authorize", "not-a-token", confirmReq(c.slug, "s"), sameOrigin, cookieA).
+		wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 	env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), map[string]string{"Sec-Fetch-Site": "same-origin", "Authorization": "Basic eDp5"}, cookieA).
-		wantStatus(t, http.StatusUnauthorized)
+		wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 	// Neither a bearer nor a cookie: no host session.
 	env.hostCall(t, "/v1/session/authorize", "", confirmReq(c.slug, "s"), sameOrigin).wantError(t, http.StatusUnauthorized, "unauthenticated", "")
 	// Two host cookies resolve nothing.

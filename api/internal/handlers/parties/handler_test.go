@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/moduleforge/core-api/apiresp"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
 
@@ -34,7 +35,7 @@ func walk(t *testing.T, r chi.Router) string {
 func TestRegisterRoutes(t *testing.T) {
 	t.Parallel()
 	parties := chi.NewRouter()
-	RegisterPartyRoutes(parties, NewPartiesHandler(nil, nil))
+	RegisterPartyRoutes(parties, NewPartiesHandler(nil, nil, nil))
 	want := []string{
 		"GET /{party_uuid}/profiles", "POST /{party_uuid}/profiles", "POST /{party_uuid}/managed-users",
 		"GET /{party_uuid}/authn-policy", "PUT /{party_uuid}/authn-policy",
@@ -50,7 +51,7 @@ func TestRegisterRoutes(t *testing.T) {
 	}
 
 	profiles := chi.NewRouter()
-	RegisterProfileRoutes(profiles, NewPartiesHandler(nil, nil))
+	RegisterProfileRoutes(profiles, NewPartiesHandler(nil, nil, nil))
 	if got := walk(t, profiles); got != "PATCH /{uuid}" {
 		t.Fatalf("profile routes = %q", got)
 	}
@@ -59,7 +60,7 @@ func TestRegisterRoutes(t *testing.T) {
 func TestRoutesRefuseCallsOutsideRequireAuth(t *testing.T) {
 	t.Parallel()
 	r := chi.NewRouter()
-	h := NewPartiesHandler(nil, nil) // nil service: never reached
+	h := NewPartiesHandler(nil, nil, nil) // nil service: never reached
 	RegisterPartyRoutes(r, h)
 	RegisterProfileRoutes(r, h)
 	id := uuid.New().String()
@@ -232,4 +233,63 @@ func TestWriteError_RendersTheSharedEnvelopes(t *testing.T) {
 			t.Errorf("response = %d %s", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+var partyReadRoutes = []string{
+	"GET /{party_uuid}/profiles", "GET /{party_uuid}/authn-policy",
+	"GET /{party_uuid}/credential-authorizations",
+}
+
+// partyWriteRoutes are the host-only writes: not mounted on a client app.
+func partyWriteRoutes() []struct{ method, path string } {
+	id := uuid.New().String()
+	return []struct{ method, path string }{
+		{http.MethodPost, "/" + id + "/profiles"},
+		{http.MethodPost, "/" + id + "/managed-users"},
+		{http.MethodPut, "/" + id + "/authn-policy"},
+		{http.MethodPut, "/" + id + "/credential-authorizations/" + id},
+		{http.MethodDelete, "/" + id + "/credential-authorizations/" + id},
+		{http.MethodPut, "/" + id + "/confinements/" + id},
+		{http.MethodDelete, "/" + id + "/confinements/" + id},
+	}
+}
+
+// A client app mounts only the party reads and no profile route; every write
+// is refused before any service is reached.
+func TestRegisterRoutesRemoteHostMountsOnlyReads(t *testing.T) {
+	t.Parallel()
+	remote := &config.RemoteHost{APIBaseURL: "https://host.example.com", ClientID: "app-todo"}
+	h := NewPartiesHandler(nil, nil, remote)
+
+	parties := chi.NewRouter()
+	RegisterPartyRoutes(parties, h)
+	want := append([]string(nil), partyReadRoutes...)
+	sort.Strings(want)
+	if got := walk(t, parties); got != strings.Join(want, "\n") {
+		t.Fatalf("party routes:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+	for _, rt := range partyWriteRoutes() {
+		// A path whose read is mounted refuses the write with 405; every other
+		// write path is unknown, 404. Neither reaches a service.
+		want := http.StatusNotFound
+		if strings.HasSuffix(rt.path, "/profiles") || strings.HasSuffix(rt.path, "/authn-policy") {
+			want = http.StatusMethodNotAllowed
+		}
+		rec := httptest.NewRecorder()
+		parties.ServeHTTP(rec, httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{}`)))
+		if rec.Code != want {
+			t.Errorf("%s %s: status = %d, want %d", rt.method, rt.path, rec.Code, want)
+		}
+	}
+
+	profiles := chi.NewRouter()
+	RegisterProfileRoutes(profiles, h)
+	if got := walk(t, profiles); got != "" {
+		t.Fatalf("profile routes = %q, want none", got)
+	}
+	rec := httptest.NewRecorder()
+	profiles.ServeHTTP(rec, httptest.NewRequest(http.MethodPatch, "/"+uuid.New().String(), strings.NewReader(`{}`)))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("PATCH /{uuid}: status = %d, want 404", rec.Code)
+	}
 }

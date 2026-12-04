@@ -1,14 +1,20 @@
 package session
 
 import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
 
@@ -169,5 +175,88 @@ func TestOtherSessionRoutesIgnoreTheHostCookie(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("GET / with only a host cookie = %d, want the no-identity refusal (500)", rec.Code)
+	}
+}
+
+// bearerGateRouter mounts the session routes with a real authenticator whose
+// verifier trusts only the returned signer's key.
+func bearerGateRouter(t *testing.T) (http.Handler, *localauth.Signer) {
+	t.Helper()
+	signer, verifier := testKeys(t)
+	sessions := svc.NewSessionService(nil, nil, nil, nil, nil, nil, nil, svc.SessionConfig{
+		AuthorizeRateLimit: 100, HostOrigin: testHostOrigin,
+	})
+	authn := localauth.NewAuthenticator(nil, verifier, config.AuthConfig{DefaultAudience: "mod-users"})
+	r := chi.NewRouter()
+	RegisterSessionRoutes(r, NewSessionHandler(sessions, nil, authn), nil)
+	return r, signer
+}
+
+func testKeys(t *testing.T) (*localauth.Signer, *localauth.Verifier) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	lc := config.LocalAuthConfig{JWTSigningKey: priv, JWTSigningKID: "k1", LocalIssuer: "users-module-test"}
+	s, err := localauth.NewSigner(lc)
+	if err != nil {
+		t.Fatalf("NewSigner: %v", err)
+	}
+	v, err := localauth.NewLocalVerifier(context.Background(), lc)
+	if err != nil {
+		t.Fatalf("NewLocalVerifier: %v", err)
+	}
+	return s, v
+}
+
+// A bearer that fails verification is 401 unauthenticated on authorize, with
+// no details, and keeps the shared codes on logout; the request checks still
+// refuse first with 403.
+func TestHostSessionGate_BearerVerificationFailure(t *testing.T) {
+	t.Parallel()
+	h, _ := bearerGateRouter(t)
+	otherSigner, _ := testKeys(t)
+	foreign, _, err := localauth.IssueSessionToken(otherSigner, localauth.SessionTokenParams{
+		Issuer: "users-module-test", Audience: "mod-users", TTL: time.Hour,
+		PrincipalUUID: uuid.New(), SessionUUID: uuid.New(), ProfileUUID: uuid.New(),
+		ACR: 1, AMR: []string{"pwd"}, AuthTime: time.Now(), SessionExpiresAt: time.Now().Add(time.Hour),
+	}, time.Now())
+	if err != nil {
+		t.Fatalf("IssueSessionToken: %v", err)
+	}
+	for name, authz := range map[string]string{
+		"malformed header":     "Basic eDp5",
+		"bare scheme":          "Bearer",
+		"garbage token":        "Bearer not-a-token",
+		"token of another key": "Bearer " + foreign,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			post := func(path, site string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(authorizeBody(nil)))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Sec-Fetch-Site", site)
+				req.Header.Set("Authorization", authz)
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				return rec
+			}
+			rec := post("/authorize", "same-origin")
+			if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthenticated"`) {
+				t.Errorf("authorize = %d %s, want 401 unauthenticated", rec.Code, rec.Body)
+			}
+			if strings.Contains(rec.Body.String(), "details") {
+				t.Errorf("authorize refusal carried details: %s", rec.Body)
+			}
+			rec = post("/logout", "same-origin")
+			if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthorized"`) {
+				t.Errorf("logout = %d %s, want 401 unauthorized", rec.Code, rec.Body)
+			}
+			rec = post("/authorize", "cross-site")
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("authorize failing the request checks = %d, want 403", rec.Code)
+			}
+		})
 	}
 }

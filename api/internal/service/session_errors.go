@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/moduleforge/core-api/apiresp"
@@ -15,6 +16,10 @@ const (
 	CodeRefreshReuse        = "users.refresh_reuse"
 	CodeAppLoginNotGranted  = "users.app_login_not_granted"
 	CodeBYOIdentityDisabled = "users.byo_identity_disabled"
+
+	// CodeDirectSignInNotAllowed is the detail code (top-level `forbidden`)
+	// of a direct sign-in naming a registered client app.
+	CodeDirectSignInNotAllowed = "users.direct_sign_in_not_allowed"
 
 	// CodeImpersonationNotAllowed is the 403 of an impersonation that may not
 	// start or continue: nesting, one's own profile, a switch or fork inside an
@@ -78,6 +83,16 @@ var (
 	// (platform_settings.allow_byo_identity).
 	ErrBYOIdentityDisabled = &AuthError{Status: http.StatusForbidden, Code: CodeBYOIdentityDisabled, Message: "self-registration is disabled"}
 
+	// ErrDirectSignInNotAllowed refuses a direct sign-in (password, email
+	// code, guest, registration) and any session creation naming a registered
+	// client app: such an app signs in through its authorization host, so its
+	// sessions are always delegated children of a host session. 403
+	// `forbidden` with detail users.direct_sign_in_not_allowed.
+	ErrDirectSignInNotAllowed = &AuthError{
+		Status: http.StatusForbidden, Code: "forbidden", Message: "this app signs in through its authorization host",
+		Details: []apiresp.FieldError{{Field: "app", Code: CodeDirectSignInNotAllowed, Message: "this app signs in through its authorization host"}},
+	}
+
 	// ErrImpersonationNotAllowed is returned when an impersonation may not
 	// start (the caller's session is itself an impersonation, or the target
 	// profile is the caller's own, or the database refused the nesting with
@@ -106,3 +121,10 @@ func ProfileUnavailable(reason string) error {
 // error (409 users.step_up_required), so apiresp.WriteError renders it.
 var ErrStepUpRequired = apiresp.ActionRequired(useraction.StepUpRequired,
 	"Confirm your identity to continue.", "/step-up", nil)
+
+// ErrRefreshLineageLimited refuses a refresh whose lineage has taken
+// AUTH_REFRESH_FAILURE_LIMIT failed refreshes in the current window. It wraps
+// apiresp.ErrRateLimited (429 rate_limited). The HTTP layer answers it with
+// apiresp.RateLimited(0): Retry-After reports only the caller's own client-IP
+// limit, never the state of a lineage's limit.
+var ErrRefreshLineageLimited = fmt.Errorf("sessions: refresh lineage over its failure limit: %w", apiresp.ErrRateLimited)

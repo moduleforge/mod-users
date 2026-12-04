@@ -144,6 +144,17 @@ SET revoked_at = now(),
 WHERE parent_session_id = $1 AND revoked_at IS NULL
 RETURNING *;
 
+-- name: RevokeDirectSessionsOfApp :many
+-- Ends the live direct (non-delegated) sessions of an app: the sessions that
+-- carry the app and no parent session. An app that becomes a client app holds
+-- only delegated sessions afterwards. Returns the revoked sessions; repeating
+-- it revokes nothing.
+UPDATE mod_users.sessions
+SET revoked_at = now(),
+    revoke_reason = $2
+WHERE app_id = $1 AND parent_session_id IS NULL AND revoked_at IS NULL
+RETURNING *;
+
 -- name: RevokeSessionsImpersonatingProfile :many
 -- A profile that ended: sessions impersonating it end with 'profile_ended'.
 UPDATE mod_users.sessions
@@ -218,9 +229,10 @@ RETURNING *;
 SELECT * FROM mod_users.session_refresh_tokens WHERE token_hash = $1;
 
 -- name: UseRefreshToken :one
--- Atomic rotation step: marks a live, unused token used. No row means the
--- token is already used (reuse), expired, or unknown; the caller then looks it
--- up with GetRefreshTokenByHash to tell the cases apart.
+-- Atomic rotation step: marks a live, unused token used. The caller reads the
+-- token with GetRefreshTokenByHash first, so no row here means the token
+-- expired after that read or a concurrent refresh used it first; the caller
+-- tells the two apart from the row it already holds.
 UPDATE mod_users.session_refresh_tokens
 SET used_at = now()
 WHERE token_hash = $1

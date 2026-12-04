@@ -18,7 +18,7 @@ SET consumed_at = now()
 WHERE id = $1
   AND consumed_at IS NULL
   AND expires_at > now()
-RETURNING id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at
+RETURNING id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at, profile_id
 `
 
 // Single-use: only an unconsumed, unexpired challenge is consumed (no row
@@ -40,6 +40,7 @@ func (q *Queries) ConsumeChallenge(ctx context.Context, id int64) (AuthChallenge
 		&i.FailedAttempts,
 		&i.Kind,
 		&i.CreatedAt,
+		&i.ProfileID,
 	)
 	return i, err
 }
@@ -57,7 +58,7 @@ WHERE id = (
     LIMIT 1
     FOR UPDATE
 )
-RETURNING id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at
+RETURNING id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at, profile_id
 `
 
 type ConsumeChallengeByCodeHashParams struct {
@@ -84,6 +85,7 @@ func (q *Queries) ConsumeChallengeByCodeHash(ctx context.Context, arg ConsumeCha
 		&i.FailedAttempts,
 		&i.Kind,
 		&i.CreatedAt,
+		&i.ProfileID,
 	)
 	return i, err
 }
@@ -115,11 +117,11 @@ func (q *Queries) ConsumeOpenChallengesBySubject(ctx context.Context, arg Consum
 
 const createChallenge = `-- name: CreateChallenge :one
 INSERT INTO mod_users.auth_challenges (
-    kind, principal_id, identifier_id, credential_id, session_id, code_hash, expires_at, binding_hash
+    kind, principal_id, identifier_id, credential_id, session_id, code_hash, expires_at, binding_hash, profile_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8::text
+    $1, $2, $3, $4, $5, $6, $7, $8::text, $9::bigint
 )
-RETURNING id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at
+RETURNING id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at, profile_id
 `
 
 type CreateChallengeParams struct {
@@ -131,11 +133,13 @@ type CreateChallengeParams struct {
 	CodeHash     string             `json:"code_hash"`
 	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
 	BindingHash  pgtype.Text        `json:"binding_hash"`
+	ProfileID    pgtype.Int8        `json:"profile_id"`
 }
 
 // Direct insert for challenges without a cooldown (login_handoff, step_up
 // bound to a credential). binding_hash is the login_handoff verifier challenge;
-// NULL for every other kind.
+// NULL for every other kind. profile_id is the profile a delegated
+// login_handoff acts as when redeemed; NULL for every other challenge.
 func (q *Queries) CreateChallenge(ctx context.Context, arg CreateChallengeParams) (AuthChallenge, error) {
 	row := q.db.QueryRow(ctx, createChallenge,
 		arg.Kind,
@@ -146,6 +150,7 @@ func (q *Queries) CreateChallenge(ctx context.Context, arg CreateChallengeParams
 		arg.CodeHash,
 		arg.ExpiresAt,
 		arg.BindingHash,
+		arg.ProfileID,
 	)
 	var i AuthChallenge
 	err := row.Scan(
@@ -162,13 +167,14 @@ func (q *Queries) CreateChallenge(ctx context.Context, arg CreateChallengeParams
 		&i.FailedAttempts,
 		&i.Kind,
 		&i.CreatedAt,
+		&i.ProfileID,
 	)
 	return i, err
 }
 
 const createChallengeWithCooldown = `-- name: CreateChallengeWithCooldown :one
 
-SELECT id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at FROM mod_users.create_challenge_with_cooldown(
+SELECT id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at, profile_id FROM mod_users.create_challenge_with_cooldown(
     $1::text,
     $2::bigint,
     $3::bigint,
@@ -219,6 +225,7 @@ func (q *Queries) CreateChallengeWithCooldown(ctx context.Context, arg CreateCha
 		&i.FailedAttempts,
 		&i.Kind,
 		&i.CreatedAt,
+		&i.ProfileID,
 	)
 	return i, err
 }
@@ -237,7 +244,7 @@ func (q *Queries) DeleteExpiredChallenges(ctx context.Context, expiresAt pgtype.
 }
 
 const getChallengeByUUID = `-- name: GetChallengeByUUID :one
-SELECT id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at FROM mod_users.auth_challenges WHERE uuid = $1
+SELECT id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at, profile_id FROM mod_users.auth_challenges WHERE uuid = $1
 `
 
 func (q *Queries) GetChallengeByUUID(ctx context.Context, argUuid uuid.UUID) (AuthChallenge, error) {
@@ -257,12 +264,13 @@ func (q *Queries) GetChallengeByUUID(ctx context.Context, argUuid uuid.UUID) (Au
 		&i.FailedAttempts,
 		&i.Kind,
 		&i.CreatedAt,
+		&i.ProfileID,
 	)
 	return i, err
 }
 
 const getLatestOpenChallenge = `-- name: GetLatestOpenChallenge :one
-SELECT id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at FROM mod_users.auth_challenges
+SELECT id, uuid, credential_id, identifier_id, principal_id, session_id, code_hash, binding_hash, consumed_at, expires_at, failed_attempts, kind, created_at, profile_id FROM mod_users.auth_challenges
 WHERE kind = $1
   AND COALESCE(principal_id, 0) = COALESCE($2::bigint, 0)
   AND COALESCE(identifier_id, 0) = COALESCE($3::bigint, 0)
@@ -305,6 +313,7 @@ func (q *Queries) GetLatestOpenChallenge(ctx context.Context, arg GetLatestOpenC
 		&i.FailedAttempts,
 		&i.Kind,
 		&i.CreatedAt,
+		&i.ProfileID,
 	)
 	return i, err
 }

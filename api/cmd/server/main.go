@@ -457,8 +457,8 @@ func main() {
 	meHandler := me.NewMeHandler(userSvc, profileSvc, remoteHost)
 	sessionHandler := session.NewSessionHandler(sessionSvc, remoteHost, authenticator)
 	impersonationHandler := handlers.NewImpersonationHandler(impersonationSvc, remoteHost)
-	principalsHandler := principals.NewPrincipalsHandler(userSvc)
-	partiesHandler := parties.NewPartiesHandler(profileSvc, partyPolicySvc)
+	principalsHandler := principals.NewPrincipalsHandler(userSvc, remoteHost)
+	partiesHandler := parties.NewPartiesHandler(profileSvc, partyPolicySvc, remoteHost)
 	bootstrapHandler := handlers.NewBootstrapHandler(bootstrapSvc, onboarding)
 	providersHandler := handlers.NewProvidersHandler(handlers.ProvidersDeps{
 		Queries:      queries,

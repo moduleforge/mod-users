@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -78,6 +79,25 @@ type SessionConfig struct {
 	// /v1/session/authorize calls one host session may make per minute. Zero
 	// or less selects config.DefaultAuthorizeRateLimit.
 	AuthorizeRateLimit int
+	// HandoffRateLimit is AUTH_HANDOFF_RATE_LIMIT: the POST /v1/auth/handoff
+	// calls one client IP may make per minute. Zero or less selects
+	// config.DefaultHandoffRateLimit.
+	HandoffRateLimit int
+	// HandoffCodeRateLimit is AUTH_HANDOFF_CODE_RATE_LIMIT: the POST
+	// /v1/auth/handoff calls that may name one redemption code per minute.
+	// Zero or less selects config.DefaultHandoffCodeRateLimit.
+	HandoffCodeRateLimit int
+	// TokenRateLimit is AUTH_TOKEN_RATE_LIMIT: the POST /v1/auth/token calls
+	// one client IP may make per minute. Zero or less selects
+	// config.DefaultTokenRateLimit.
+	TokenRateLimit int
+	// RefreshFailureLimit is AUTH_REFRESH_FAILURE_LIMIT: the failed refresh
+	// attempts one refresh lineage may take per minute. Zero or less selects
+	// config.DefaultRefreshFailureLimit.
+	RefreshFailureLimit int
+	// TrustedProxies is AUTH_TRUSTED_PROXIES: the front-door proxies whose
+	// X-Forwarded-For the per-client-IP limits trust (ClientIP).
+	TrustedProxies []netip.Prefix
 	// IssueHostCookies is true on an authorization host (AUTH_HOST_URL
 	// unset): a new host session there gets the host cookie when the host
 	// serves authorize for client apps. A client app never issues one.
@@ -103,6 +123,11 @@ func SessionConfigFrom(cfg *config.Config) SessionConfig {
 		ImpersonationTTL:     cfg.Auth.ImpersonationTTL,
 		ImpersonationMax:     cfg.Auth.ImpersonationMax,
 		AuthorizeRateLimit:   cfg.Auth.AuthorizeRateLimit,
+		HandoffRateLimit:     cfg.Auth.HandoffRateLimit,
+		HandoffCodeRateLimit: cfg.Auth.HandoffCodeRateLimit,
+		TokenRateLimit:       cfg.Auth.TokenRateLimit,
+		RefreshFailureLimit:  cfg.Auth.RefreshFailureLimit,
+		TrustedProxies:       cfg.Auth.TrustedProxies,
 		IssueHostCookies:     cfg.Auth.RemoteHost() == nil,
 		CookieBasePath:       cfg.Auth.CookiePath,
 		HostOrigin:           originOf(cfg.Server.GUIBaseURL),
@@ -167,7 +192,11 @@ type SessionService struct {
 	now        func() time.Time
 	// authorizeLimit is the per-host-session limit of POST
 	// /v1/session/authorize (AllowAuthorize).
-	authorizeLimit *sessionLimiter
+	authorizeLimit *windowLimiter[int64]
+	// limits are the handoff and token limits (AllowHandoff,
+	// AllowHandoffCode, AllowToken) and the per-lineage refresh-failure
+	// limit Refresh applies.
+	limits authRateLimits
 }
 
 // NewSessionService constructs a SessionService. q and coreQ must be backed
@@ -192,7 +221,8 @@ func NewSessionService(
 	return &SessionService{
 		pool: pool, q: q, coreQ: coreQ, az: az, obs: obs, signer: signer,
 		challenges: challenges, cfg: cfg, now: time.Now,
-		authorizeLimit: newSessionLimiter(limit, authorizeWindow, authorizeLimiterCapacity),
+		authorizeLimit: newWindowLimiter[int64](limit, rateLimitWindow, rateLimiterCapacity),
+		limits:         newAuthRateLimits(cfg),
 	}
 }
 
@@ -275,7 +305,8 @@ type SessionRef struct {
 // Errors: ProfileUnavailable("principal_disabled") for a disabled principal
 // and ProfileUnavailable("not_held") for a principal with no non-ended
 // profile (no session is usable); ErrAppLoginNotGranted when the app is
-// invite-only and admits none of the principal's available profiles. On
+// invite-only and admits none of the principal's available profiles;
+// ErrDirectSignInNotAllowed when the app is a registered client app. On
 // error the caller rolls back, so a failed sign-in writes no observation.
 func (s *SessionService) StartSessionInTx(ctx context.Context, tx pgx.Tx, in StartSessionInput) (TokenResponse, error) {
 	q := s.usersQ(tx)
@@ -356,10 +387,17 @@ func (s *SessionService) CreateSessionInTx(ctx context.Context, tx pgx.Tx, in St
 }
 
 // createSessionRow inserts the session and its factors and sets its acr and
-// amr. A disabled principal is refused before any write.
+// amr. An app that is a registered client app (ErrDirectSignInNotAllowed: its
+// sessions are delegated children, which DelegateInTx creates) and a
+// disabled principal are refused before any write.
 func (s *SessionService) createSessionRow(ctx context.Context, tx pgx.Tx, q usersdb.Querier, in StartSessionInput) (usersdb.Session, error) {
 	if len(in.Factors) == 0 {
 		return usersdb.Session{}, errors.New("sessions: a session needs at least one factor")
+	}
+	if in.AppID > 0 {
+		if err := refuseClientApp(ctx, q, in.AppID); err != nil {
+			return usersdb.Session{}, err
+		}
 	}
 	principal, err := s.coreQuerier(tx).GetPrincipalByEntityID(ctx, in.PrincipalID)
 	if err != nil {

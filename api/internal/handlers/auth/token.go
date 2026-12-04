@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/moduleforge/core-api/apiresp"
@@ -42,9 +43,20 @@ type tokenRequest struct {
 // grant_type=client_credentials (client_id, client_secret, optional
 // profile_uuid and app): issues a cid token for an API key, with no session
 // and no refresh token. Bad credentials are 401 users.invalid_credentials.
+//
+// Rate limits: every call counts toward the client IP's AUTH_TOKEN_RATE_LIMIT,
+// refused ones included; over it, a decodable body is refused with 429
+// rate_limited and a Retry-After of that limit's delay, before the grant type
+// is read. A refresh whose lineage is over AUTH_REFRESH_FAILURE_LIMIT is 429
+// rate_limited with no Retry-After. Neither refusal writes any state.
 func (h *Handler) Token(w http.ResponseWriter, r *http.Request) {
+	allowed, retryAfter := h.sessions.AllowToken(h.sessions.ClientIP(r))
 	var req tokenRequest
 	if !server.Decode(w, r, &req) {
+		return
+	}
+	if !allowed {
+		apiresp.WriteError(w, r, apiresp.RateLimited(retryAfter))
 		return
 	}
 	switch req.GrantType {
@@ -75,6 +87,11 @@ func (h *Handler) refreshGrant(w http.ResponseWriter, r *http.Request, req token
 		return
 	}
 	resp, err := h.sessions.Refresh(r.Context(), req.RefreshToken, profileUUID)
+	if errors.Is(err, svc.ErrRefreshLineageLimited) {
+		// Only the client-IP limit reports a delay.
+		apiresp.WriteError(w, r, apiresp.RateLimited(0))
+		return
+	}
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -116,17 +133,40 @@ type handoffRequest struct {
 // callback redirect (#handoff=<code>, a host session) or from POST
 // /v1/session/authorize (#code=<code>, a delegated child session of a client
 // app). The request must carry the verifier whose challenge the browser
-// committed to; a missing verifier is 400 and leaves the code alone, and a
-// spent, expired or unknown code or a wrong verifier is 401
-// users.invalid_credentials (a wrong verifier spends the code: one verifier
-// attempt per code).
+// committed to; a missing verifier is 400, is refused before the code is read
+// and leaves the code alone, and a spent, expired or unknown code or a wrong
+// verifier is 401 users.invalid_credentials. Every redemption that reaches a
+// matching code spends it, whatever the outcome: a wrong verifier, a revoked
+// session or parent (users.session_revoked), a refused profile or app gate
+// (users.profile_unavailable), a step-up demand, or success. Only an internal
+// error leaves the code usable. A delegated code without a usable profile is
+// refused with users.profile_unavailable.
+//
+// Rate limits: every call counts toward the client IP's
+// AUTH_HANDOFF_RATE_LIMIT, refused ones included; over it, a decodable body
+// is refused with 429 rate_limited and a Retry-After of that limit's delay.
+// Every call within it that names a code counts toward that code's
+// AUTH_HANDOFF_CODE_RATE_LIMIT; over it, a well-formed request is refused with
+// 429 rate_limited and no Retry-After. Both refusals come before the code is
+// read, so a refused call leaves the code as it was.
 func (h *Handler) Handoff(w http.ResponseWriter, r *http.Request) {
+	allowed, retryAfter := h.sessions.AllowHandoff(h.sessions.ClientIP(r))
 	var req handoffRequest
 	if !server.Decode(w, r, &req) {
 		return
 	}
+	if !allowed {
+		apiresp.WriteError(w, r, apiresp.RateLimited(retryAfter))
+		return
+	}
+	codeAllowed := req.Code == "" || h.sessions.AllowHandoffCode(req.Code)
 	if details := required([2]string{"code", req.Code}, [2]string{"verifier", req.Verifier}); len(details) > 0 {
 		apiresp.WriteError(w, r, apiresp.InvalidInput(details...))
+		return
+	}
+	if !codeAllowed {
+		// Only the client-IP limit reports a delay.
+		apiresp.WriteError(w, r, apiresp.RateLimited(0))
 		return
 	}
 	resp, err := h.sessions.ExchangeHandoff(r.Context(), req.Code, req.Verifier)

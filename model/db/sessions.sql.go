@@ -833,6 +833,61 @@ func (q *Queries) RevokeDelegatedChildren(ctx context.Context, arg RevokeDelegat
 	return items, nil
 }
 
+const revokeDirectSessionsOfApp = `-- name: RevokeDirectSessionsOfApp :many
+UPDATE mod_users.sessions
+SET revoked_at = now(),
+    revoke_reason = $2
+WHERE app_id = $1 AND parent_session_id IS NULL AND revoked_at IS NULL
+RETURNING id, uuid, principal_id, app_id, impersonated_profile_id, impersonator_session_id, parent_session_id, impersonator_profile_id, acr, amr, auth_time, impersonation_reason, revoke_reason, revoked_at, created_at, expires_at, last_seen_at
+`
+
+type RevokeDirectSessionsOfAppParams struct {
+	AppID        pgtype.Int8 `json:"app_id"`
+	RevokeReason pgtype.Text `json:"revoke_reason"`
+}
+
+// Ends the live direct (non-delegated) sessions of an app: the sessions that
+// carry the app and no parent session. An app that becomes a client app holds
+// only delegated sessions afterwards. Returns the revoked sessions; repeating
+// it revokes nothing.
+func (q *Queries) RevokeDirectSessionsOfApp(ctx context.Context, arg RevokeDirectSessionsOfAppParams) ([]Session, error) {
+	rows, err := q.db.Query(ctx, revokeDirectSessionsOfApp, arg.AppID, arg.RevokeReason)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Session
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uuid,
+			&i.PrincipalID,
+			&i.AppID,
+			&i.ImpersonatedProfileID,
+			&i.ImpersonatorSessionID,
+			&i.ParentSessionID,
+			&i.ImpersonatorProfileID,
+			&i.Acr,
+			&i.Amr,
+			&i.AuthTime,
+			&i.ImpersonationReason,
+			&i.RevokeReason,
+			&i.RevokedAt,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeImpersonationChildren = `-- name: RevokeImpersonationChildren :many
 UPDATE mod_users.sessions
 SET revoked_at = now(),
@@ -1231,9 +1286,10 @@ WHERE token_hash = $1
 RETURNING id, session_id, replaced_by_id, lineage_uuid, token_hash, used_at, created_at, expires_at
 `
 
-// Atomic rotation step: marks a live, unused token used. No row means the
-// token is already used (reuse), expired, or unknown; the caller then looks it
-// up with GetRefreshTokenByHash to tell the cases apart.
+// Atomic rotation step: marks a live, unused token used. The caller reads the
+// token with GetRefreshTokenByHash first, so no row here means the token
+// expired after that read or a concurrent refresh used it first; the caller
+// tells the two apart from the row it already holds.
 func (q *Queries) UseRefreshToken(ctx context.Context, tokenHash string) (SessionRefreshToken, error) {
 	row := q.db.QueryRow(ctx, useRefreshToken, tokenHash)
 	var i SessionRefreshToken

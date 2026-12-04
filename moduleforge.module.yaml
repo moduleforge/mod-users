@@ -397,6 +397,7 @@ provides:
       constructor: handlers.NewPrincipalsHandler
       args:
         - service:userService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # partiesHandler — party administration: /v1/parties/{party_uuid}/profiles,
     # /managed-users, /authn-policy, /credential-authorizations and
@@ -407,6 +408,7 @@ provides:
       args:
         - service:profileService
         - service:partyPolicyService
+        - expr:cfg.Auth.RemoteHost() # *config.RemoteHost — nil when this app is its own host
 
     # bootstrapHandler — the public /v1/bootstrap routes (status and the
     # setup-token bootstrap).
@@ -542,7 +544,9 @@ provides:
         - requireAuth
 
     # /v1/principals — list, read, disable and enable principals. Authorization
-    # is enforced at the service layer.
+    # is enforced at the service layer. A client app (AUTH_HOST_URL set) mounts
+    # only GET /, GET /{uuid} and GET /{uuid}/credentials; disable, enable and
+    # the credential writes are the authorization host's and answer 404.
     - prefix: /v1/principals
       handler: principalsHandler
       register: handlers.RegisterPrincipalRoutes
@@ -553,7 +557,9 @@ provides:
     # /v1/parties — a party's profiles (list, invite) and managed users.
     # Authorization is enforced at the service layer; a party the caller may not
     # read is a 404. Later party administration routes (authentication policy,
-    # credential authorizations, confinements) register here too.
+    # credential authorizations, confinements) register here too. A client app
+    # (AUTH_HOST_URL set) mounts only GET /{party_uuid}/profiles, /authn-policy
+    # and /credential-authorizations; every write answers 404.
     - prefix: /v1/parties
       handler: partiesHandler
       register: handlers.RegisterPartyRoutes
@@ -561,7 +567,8 @@ provides:
         - requireOIDCConfirmed
         - requireAuth
 
-    # /v1/profiles — PATCH /{uuid}: suspend, resume or end a party profile.
+    # /v1/profiles — PATCH /{uuid}: suspend, resume or end a party profile. A
+    # client app (AUTH_HOST_URL set) mounts nothing here.
     - prefix: /v1/profiles
       handler: partiesHandler
       register: handlers.RegisterProfileRoutes

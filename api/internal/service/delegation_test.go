@@ -10,25 +10,63 @@ import (
 	usersdb "github.com/moduleforge/mod-users/model/db"
 )
 
+// allowed reports only the limiter's decision.
+func allowed(l *windowLimiter[int64], key int64) bool {
+	ok, _ := l.allow(key)
+	return ok
+}
+
+// authorizeAllowed reports only the service's authorize decision.
+func authorizeAllowed(s *SessionService, id int64) bool {
+	ok, _ := s.AllowAuthorize(id)
+	return ok
+}
+
+func TestSessionLimiterRetryAfter(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	l := newWindowLimiter[int64](2, time.Minute, 10)
+	l.now = func() time.Time { return now }
+	if _, d := l.allow(1); d != time.Minute {
+		t.Fatalf("fresh window delay = %v, want %v", d, time.Minute)
+	}
+	now = now.Add(20 * time.Second)
+	if _, d := l.allow(1); d != 40*time.Second {
+		t.Fatalf("mid-window delay = %v, want 40s", d)
+	}
+	now = now.Add(39*time.Second + 500*time.Millisecond)
+	if _, d := l.allow(1); d != time.Second {
+		t.Fatalf("delay near reset = %v, want it clamped to 1s", d)
+	}
+	now = now.Add(time.Second)
+	if ok, d := l.allow(1); !ok || d != time.Minute {
+		t.Fatalf("after reset = (%v, %v), want (true, %v)", ok, d, time.Minute)
+	}
+	var nilSvc *SessionService
+	if ok, d := nilSvc.AllowAuthorize(1); ok || d != rateLimitWindow {
+		t.Fatalf("nil service = (%v, %v), want (false, %v)", ok, d, rateLimitWindow)
+	}
+}
+
 func TestSessionLimiter(t *testing.T) {
 	t.Parallel()
 
 	t.Run("counts every call and resets with the window", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
-		l := newSessionLimiter(2, time.Minute, 10)
+		l := newWindowLimiter[int64](2, time.Minute, 10)
 		l.now = func() time.Time { return now }
-		if !l.allow(1) || !l.allow(1) {
+		if !allowed(l, 1) || !allowed(l, 1) {
 			t.Fatal("the first two calls must pass")
 		}
-		if l.allow(1) || l.allow(1) {
+		if allowed(l, 1) || allowed(l, 1) {
 			t.Fatal("calls over the limit must be refused")
 		}
-		if !l.allow(2) {
+		if !allowed(l, 2) {
 			t.Fatal("another session has its own budget")
 		}
 		now = now.Add(time.Minute)
-		if !l.allow(1) {
+		if !allowed(l, 1) {
 			t.Fatal("a new window restores the budget")
 		}
 	})
@@ -36,14 +74,14 @@ func TestSessionLimiter(t *testing.T) {
 	t.Run("a full store of open windows still admits a new session", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
-		l := newSessionLimiter(2, time.Minute, 2)
+		l := newWindowLimiter[int64](2, time.Minute, 2)
 		l.now = func() time.Time { return now }
-		l.allow(1)
+		allowed(l, 1)
 		now = now.Add(time.Second)
-		l.allow(2)
-		l.allow(2)
+		allowed(l, 2)
+		allowed(l, 2)
 		now = now.Add(time.Second)
-		if !l.allow(3) {
+		if !allowed(l, 3) {
 			t.Fatal("a new session must be admitted while the store is full")
 		}
 		if len(l.entries) != 2 || l.order.Len() != 2 {
@@ -52,10 +90,10 @@ func TestSessionLimiter(t *testing.T) {
 		if _, ok := l.entries[1]; ok {
 			t.Fatal("the entry with the earliest window start must be evicted")
 		}
-		if l.allow(2) {
+		if allowed(l, 2) {
 			t.Fatal("a tracked session over the limit must still be refused")
 		}
-		if !l.allow(1) || !l.allow(1) || l.allow(1) {
+		if !allowed(l, 1) || !allowed(l, 1) || allowed(l, 1) {
 			t.Fatal("an evicted session restarts with a fresh counter and is then limited")
 		}
 	})
@@ -63,19 +101,19 @@ func TestSessionLimiter(t *testing.T) {
 	t.Run("eviction is constant work per new session", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
-		l := newSessionLimiter(5, time.Minute, 3)
+		l := newWindowLimiter[int64](5, time.Minute, 3)
 		l.now = func() time.Time { return now }
 		for k := int64(1); k <= 3; k++ {
-			l.allow(k)
+			allowed(l, k)
 		}
 		for i := 0; i < 50; i++ {
-			l.allow(2) // repeated calls for a tracked session never evict
+			allowed(l, 2) // repeated calls for a tracked session never evict
 		}
 		if l.evicted != 0 {
 			t.Fatalf("tracked-session calls evicted %d entries", l.evicted)
 		}
 		for k := int64(4); k < 14; k++ {
-			l.allow(k)
+			allowed(l, k)
 		}
 		if l.evicted != 10 || len(l.entries) != 3 {
 			t.Fatalf("evicted %d, store %d; want one eviction per new session and 3 entries", l.evicted, len(l.entries))
@@ -85,14 +123,14 @@ func TestSessionLimiter(t *testing.T) {
 	t.Run("a nil service or limiter refuses", func(t *testing.T) {
 		t.Parallel()
 		var s *SessionService
-		if s.AllowAuthorize(1) {
+		if authorizeAllowed(s, 1) {
 			t.Fatal("nil service allowed a call")
 		}
-		if (&SessionService{}).AllowAuthorize(1) {
+		if authorizeAllowed(&SessionService{}, 1) {
 			t.Fatal("a service without a limiter allowed a call")
 		}
 		s = NewSessionService(nil, nil, nil, nil, nil, nil, nil, SessionConfig{AuthorizeRateLimit: 1})
-		if !s.AllowAuthorize(9) || s.AllowAuthorize(9) {
+		if !authorizeAllowed(s, 9) || authorizeAllowed(s, 9) {
 			t.Fatal("the configured limit of 1 must admit one call")
 		}
 	})

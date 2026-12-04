@@ -25,6 +25,17 @@ info:
     `POST /v1/auth/token`, `POST /v1/auth/handoff` and the `/v1/session` routes
     other than authorize cross-origin, without credentials.
 
+    A registered client app signs in only through its authorization host
+    (`POST /v1/session/authorize`, then `POST /v1/auth/handoff`), so its
+    session is always a delegated child of a host session and ends with the
+    host session. A direct sign-in naming it (`app` on `POST /v1/auth/login`,
+    `POST /v1/auth/email-code/verify`, `POST /v1/auth/register` or
+    `POST /v1/auth/anonymous`) is refused with 403 `forbidden`, detail
+    `users.direct_sign_in_not_allowed`, after the request-shape 400s and
+    before any credential is checked, code consumed, user created or mail
+    sent; it creates no session and sets no host cookie. The host's own app
+    and an app with no registered origin stay valid sign-in targets.
+
     ## Error precedence
 
     Routes that mount `RequireAuth` answer in this order: 401 (no live
@@ -206,7 +217,12 @@ components:
           example: email
         code:
           type: string
-          description: Namespaced, module-specific detail code (e.g. `users.email_taken`).
+          description: |
+            Namespaced, module-specific detail code (e.g. `users.email_taken`).
+            Detail codes of a top-level `forbidden` include
+            `users.direct_sign_in_not_allowed` (a direct sign-in naming a
+            registered client app), `users.delegation_not_allowed` and
+            `users.client_not_registered`.
           example: users.email_taken
         message:
           type: string
@@ -464,7 +480,9 @@ components:
           type: string
         app:
           type: string
-          description: The app (uuid) the new session signs in to.
+          description: |
+            The app (slug) the new session signs in to. A registered client app
+            is refused (403 `users.direct_sign_in_not_allowed`).
 
     LoginRequest:
       type: object
@@ -477,7 +495,9 @@ components:
           type: string
         app:
           type: string
-          description: The app (uuid) the session signs in to.
+          description: |
+            The app (slug) the session signs in to. A registered client app is
+            refused (403 `users.direct_sign_in_not_allowed`).
         profile_uuid:
           type: string
           format: uuid
@@ -500,7 +520,9 @@ components:
             `users.invalid_credentials`.
         app:
           type: string
-          description: The app (uuid) the session signs in to.
+          description: |
+            The app (slug) the session signs in to. A registered client app is
+            refused (403 `users.direct_sign_in_not_allowed`).
 
     EmailCodeRequest:
       type: object
@@ -528,7 +550,9 @@ components:
           enum: [login]
         app:
           type: string
-          description: The app (uuid) the session signs in to.
+          description: |
+            The app (slug) the session signs in to. A registered client app is
+            refused (403 `users.direct_sign_in_not_allowed`).
         profile_uuid:
           type: string
           format: uuid
@@ -1864,8 +1888,10 @@ paths:
         Self-registration of a bring-your-own user. In one transaction it creates the user
         with its own person record and personal profile, the primary email identifier
         (unverified), the password credential and the session, then emails a
-        verification code. 403 `users.byo_identity_disabled` when the platform does not
-        allow bring-your-own identities.
+        verification code. 403 `forbidden` with detail
+        `users.direct_sign_in_not_allowed` when `app` names a registered client
+        app (no user is created), then 403 `users.byo_identity_disabled` when the
+        platform does not allow bring-your-own identities.
       tags: [Auth]
       operationId: register
       security: []
@@ -1900,7 +1926,9 @@ paths:
       description: |
         Answers 200 with the token response; `access_token` is null and
         `selection_required` true when the landing chain finds no profile. Every
-        credential failure is 401 `users.invalid_credentials`.
+        credential failure is 401 `users.invalid_credentials`. An `app` that is a
+        registered client app is refused with 403 `forbidden`, detail
+        `users.direct_sign_in_not_allowed`, before the password is checked.
       tags: [Auth]
       operationId: login
       security: []
@@ -1938,7 +1966,9 @@ paths:
         response and the new `device_token`. With a `device_token` it signs that guest
         back in (200, no new device token). Upgrade a guest with `POST /v1/me/upgrade`.
         Both are refused with 403 `users.byo_identity_disabled` when the platform does
-        not allow bring-your-own identities.
+        not allow bring-your-own identities, and with 403 `forbidden`, detail
+        `users.direct_sign_in_not_allowed`, when `app` names a registered client
+        app (no guest is created).
       tags: [Auth]
       operationId: anonymousSignIn
       security: []
@@ -2002,6 +2032,12 @@ paths:
   /v1/auth/email-code/verify:
     post:
       summary: Verify an email code and sign in
+      description: |
+        Answers 200 with the token response. Every failure (an unknown email, a
+        wrong, expired or exhausted code) is 401 `users.invalid_credentials`. An
+        `app` that is a registered client app is refused with 403 `forbidden`,
+        detail `users.direct_sign_in_not_allowed`, before the code is checked, so
+        the code stays usable.
       tags: [Auth]
       operationId: verifyEmailCode
       security: []
@@ -2122,6 +2158,28 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/StepUpRequired"
+        "429":
+          description: |
+            Rate limited (`error.code: rate_limited`): the client IP exceeded
+            `AUTH_TOKEN_RATE_LIMIT` token calls in the current minute (every
+            grant type counts, refused calls included), or the presented
+            refresh token's lineage took `AUTH_REFRESH_FAILURE_LIMIT` failed
+            refreshes in the current minute. A malformed body is still 400.
+            The refusal writes nothing: the refresh token is not rotated.
+          headers:
+            Retry-After:
+              description: |
+                Whole seconds until the client IP's window resets, between 1
+                and 60. Present only when the client-IP limit refused the
+                call; absent when only the per-lineage limit did.
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 
@@ -2135,13 +2193,23 @@ paths:
         code is bound to that challenge and cannot be redeemed without the
         verifier. A missing `code` or `verifier` is 400; a spent, expired or unknown
         code, or a wrong or malformed verifier, is 401 `users.invalid_credentials`
-        (the causes are indistinguishable). A wrong or malformed verifier spends
-        the code: each code admits one verifier attempt. The same route redeems
+        (the causes are indistinguishable). Every redemption that reaches a
+        matching code spends it, whatever the outcome: a wrong verifier, a revoked
+        session or parent (`users.session_revoked`), a refused profile or app gate
+        (`users.profile_unavailable`), a step-up demand, or success. Only an
+        internal error leaves the code usable. A request with no verifier is
+        refused before the code is read and leaves the code alone. The same route redeems
         the code of `POST /v1/session/authorize` (`#code=` on the client app's
         `/auth/callback`): the token response is then for the delegated child
         session, with `aud` the client app's slug and `sid` the child's uuid, and
         a child whose host session is revoked or expired is 401
-        `users.session_revoked`.
+        `users.session_revoked`. An authorize code is bound to the profile the
+        child was gated and observed as at authorize, and the token acts as
+        exactly that profile: when the profile is unavailable to the
+        child or the app's `login` gate does not admit it, the redemption is
+        401 `users.profile_unavailable` (the lock reason in `details[0].code`),
+        spends the code, and never falls back to another profile. An OIDC
+        sign-in code carries no profile and lands by the landing chain.
       tags: [Auth]
       operationId: handoff
       security: []
@@ -2165,6 +2233,29 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: |
+            Rate limited (`error.code: rate_limited`): the client IP exceeded
+            `AUTH_HANDOFF_RATE_LIMIT` handoff calls in the current minute
+            (refused calls included), or the request's code was named in
+            `AUTH_HANDOFF_CODE_RATE_LIMIT` handoff calls in the current minute.
+            A malformed body is still 400, and a missing `code` or `verifier`
+            is 400 ahead of the per-code limit. The refusal comes before the
+            code is read, so the code stays as it was.
+          headers:
+            Retry-After:
+              description: |
+                Whole seconds until the client IP's window resets, between 1
+                and 60. Present only when the client-IP limit refused the
+                call; absent when only the per-code limit did.
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "503":
           $ref: "#/components/responses/OIDCNotConfirmed"
 
@@ -2598,8 +2689,9 @@ paths:
 
         Errors, in order: 403 `forbidden` (no detail) for a request failing
         the request checks, before any bearer is verified or cookie read;
-        401 for no live session (no bearer and no live host cookie, more than
-        one `mf_host_session` cookie, or a bearer that fails verification);
+        401 `unauthenticated` for no live session (no bearer and no live host
+        cookie, more than one `mf_host_session` cookie, or a bearer that fails
+        verification);
         400 `invalid_input` for a
         malformed request (per-field codes `users.client_id_required`,
         `users.code_challenge_required`, `users.code_challenge_invalid`,
@@ -2614,6 +2706,13 @@ paths:
         `users.app_login_not_granted` when the account holds no `login` grant
         on the app; 409 `users.step_up_required` (action) when the app's gate
         needs a fresher authentication.
+
+        The child acts as one profile: the caller's token's acting profile
+        when the app admits it, else the landing chain's choice, else the first
+        available profile. That profile is the one the child is gated and
+        observed as, the one `AuthorizeConfirmation` names, and the one the
+        code is bound to, so the token `POST /v1/auth/handoff` returns acts as
+        it.
       tags: [Session]
       operationId: authorize
       security:
@@ -2658,7 +2757,17 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
-          $ref: "#/components/responses/Unauthorized"
+          description: |
+            Every refusal without a valid host session answers
+            `error.code: unauthenticated` with no details: no bearer and no
+            live host cookie, more than one `mf_host_session` cookie, and a
+            bearer that fails verification (missing or malformed header,
+            invalid, expired or wrong-audience token, revoked or expired
+            session, unavailable profile).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
@@ -2667,6 +2776,15 @@ paths:
           description: |
             The host session exceeded `AUTH_AUTHORIZE_RATE_LIMIT` authorize
             calls in the current minute (`error.code: rate_limited`).
+          headers:
+            Retry-After:
+              description: |
+                Whole seconds until the session's window resets, between 1 and
+                60.
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
           content:
             application/json:
               schema:
@@ -3413,6 +3531,8 @@ paths:
       description: |
         Disables the principal and revokes its sessions. Requires `update` on the principal and a step-up. The body is optional.
         Disabling the principal of the last effective operator administrator is refused with 409 `users.last_operator_admin`.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: disablePrincipal
       requestBody:
@@ -3446,6 +3566,8 @@ paths:
       summary: Enable a principal
       description: |
         The body is ignored.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: enablePrincipal
       responses:
@@ -3527,6 +3649,8 @@ paths:
         (`credentials` refused) or 409. Own-principal routes are refused for
         every caller, service accounts included; keys are rotated only by their
         owner or an operator.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: issuePrincipalAPIKey
       requestBody:
@@ -3569,6 +3693,8 @@ paths:
         (`credentials` refused) or 409. Own-principal routes are refused for
         every caller, service accounts included; keys are rotated only by their
         owner or an operator.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: installPrincipalSSHKey
       requestBody:
@@ -3614,6 +3740,8 @@ paths:
         (`credentials` refused) or 409. Own-principal routes are refused for
         every caller, service accounts included; keys are rotated only by their
         owner or an operator.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Principals]
       operationId: revokePrincipalCredential
       responses:
@@ -3693,6 +3821,8 @@ paths:
         `confirm_policy_mismatch: true` to proceed; that needs `update` on the
         party (403 otherwise, and no profile is created).
         No email notification is sent.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: inviteToParty
       requestBody:
@@ -3740,6 +3870,8 @@ paths:
         while the caller is impersonating (an impersonation may not set a
         password or authorize a credential), after the 401 and 400 checks and
         before the party lookup; nothing is written.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: createManagedUser
       requestBody:
@@ -3809,6 +3941,8 @@ paths:
         credential; the member stays locked (`credential_not_authorized`) after
         acceptance until an administrator or the holder authorizes a
         credential.
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: putPartyAuthnPolicy
       requestBody:
@@ -3881,6 +4015,8 @@ paths:
         profile in the party (404 otherwise; an invited or ended profile does not
         qualify). Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: authorizePartyCredential
       responses:
@@ -3915,6 +4051,8 @@ paths:
         profile in the party (404 otherwise; an invited or ended profile does not
         qualify). Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: deauthorizePartyCredential
       responses:
@@ -3959,6 +4097,8 @@ paths:
         unknown credential) and only the credential's holder may confine it,
         through the holder door. Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: confinePartyCredential
       responses:
@@ -4002,6 +4142,8 @@ paths:
         clear the confinement of their own personal credential. The
         administrator door is unaffected. Needs a fresh authentication
         (409 `users.step_up_required`, checked after authorization).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Parties]
       operationId: unconfinePartyCredential
       responses:
@@ -4034,6 +4176,8 @@ paths:
         move to from its current one; 409 `users.last_operator_admin` when
         ending or suspending the last active operator-party profile that holds
         the wildcard `manage` grant (checked in the transaction).
+
+        The route is served by the authorization host and is not mounted on a client app (`AUTH_HOST_URL` set).
       tags: [Profiles]
       operationId: updateProfileStatus
       requestBody:

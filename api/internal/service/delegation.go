@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -84,8 +85,9 @@ type Delegation struct {
 	Created bool
 	// PrincipalID is the delegating principal.
 	PrincipalID int64
-	// Profile is the profile the child is gated and observed as; nil when no
-	// profile is available to act as.
+	// Profile is the profile the child is gated and observed as, and the
+	// profile the redeemed token acts as; nil when no profile is available to
+	// act as.
 	Profile *ProfileView
 	// ClientAppSlug and ClientAppName name the client app.
 	ClientAppSlug string
@@ -94,11 +96,12 @@ type Delegation struct {
 
 // AllowAuthorize counts one POST /v1/session/authorize call of the host
 // session and reports whether the session is within AUTH_AUTHORIZE_RATE_LIMIT
-// calls in the current one-minute window. Every call counts, refused ones
-// included.
-func (s *SessionService) AllowAuthorize(sessionID int64) bool {
+// calls in the current one-minute window, with the time until the session's
+// window resets (between one second and the window). Every call counts,
+// refused ones included.
+func (s *SessionService) AllowAuthorize(sessionID int64) (bool, time.Duration) {
 	if s == nil || s.authorizeLimit == nil {
-		return false
+		return false, rateLimitWindow
 	}
 	return s.authorizeLimit.allow(sessionID)
 }
@@ -153,7 +156,8 @@ const lockSessionSQL = `SELECT id FROM mod_users.sessions WHERE id = $1 FOR UPDA
 //   - A newly created child writes the `login` `session` observation, its
 //     metadata naming the parent session's uuid. A reused child writes none.
 //   - The code is a login_handoff challenge on the child, bound to
-//     in.CodeChallenge, living 60 seconds.
+//     in.CodeChallenge and to the delegation's profile, living 60 seconds.
+//     Redeeming it acts as that profile or is refused (ExchangeHandoff).
 func (s *SessionService) DelegateInTx(ctx context.Context, tx pgx.Tx, in DelegateInput) (Delegation, error) {
 	if !localauth.ValidHandoffChallenge(in.CodeChallenge) {
 		return Delegation{}, invalidField("code_challenge", "users.code_challenge_invalid",
@@ -199,11 +203,15 @@ func (s *SessionService) DelegateInTx(ctx context.Context, tx pgx.Tx, in Delegat
 		return Delegation{}, fmt.Errorf("sessions: release delegation savepoint: %w", err)
 	}
 
-	issued, err := s.challenges.IssueTokenInTx(ctx, tx, IssueTokenInput{
+	handoff := IssueTokenInput{
 		Kind:        ChallengeLoginHandoff,
 		Subject:     Subject{PrincipalID: child.PrincipalID, SessionID: child.ID},
 		BindingHash: in.CodeChallenge,
-	})
+	}
+	if profile != nil {
+		handoff.ProfileID = profile.id
+	}
+	issued, err := s.challenges.IssueTokenInTx(ctx, tx, handoff)
 	if err != nil {
 		return Delegation{}, err
 	}

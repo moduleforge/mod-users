@@ -13,7 +13,7 @@ import {
   setStoredToken,
 } from '../lib/config';
 import { setStepUpHandler } from '../lib/api';
-import { PROFILE_A, tokenResponse, USER_VIEW } from '../test-support/users-fixtures';
+import { PROFILE_A, PROFILE_B, tokenResponse, USER_VIEW } from '../test-support/users-fixtures';
 import {
   HOST_ORIGIN,
   errorReply,
@@ -175,6 +175,38 @@ describe('AuthorizePage token sources', () => {
     expect(sent[1]!.credentials).toBe('same-origin');
     expect(sent[1]!.headers['Authorization']).toBeUndefined();
     expect(sent[1]!.body).toEqual({ ...(sent[0]!.body as object), confirm: true });
+  });
+
+  test('the confirmation names the account and the profile the client session will act as', async () => {
+    mockFetch(
+      routes({
+        'POST /v1/session/authorize': () => ({
+          ...CONFIRMATION,
+          account: { email: 'ada@example.test', profile: PROFILE_B },
+        }),
+      }),
+    );
+    mount();
+    await screen.findByText('ada@example.test');
+    expect(screen.getByText(PROFILE_B.display_name)).toBeTruthy();
+    const prompt = screen.getByText('ada@example.test').closest('p')!;
+    expect(prompt.textContent).toBe(
+      `Continue as ada@example.test (${PROFILE_B.display_name}) to Todo App?`,
+    );
+  });
+
+  test('an account with no email is named by its profile alone', async () => {
+    mockFetch(
+      routes({
+        'POST /v1/session/authorize': () => ({
+          ...CONFIRMATION,
+          account: { email: null, profile: PROFILE_B },
+        }),
+      }),
+    );
+    mount();
+    const name = await screen.findByText(PROFILE_B.display_name);
+    expect(name.closest('p')!.textContent).toBe(`Continue as ${PROFILE_B.display_name} to Todo App?`);
   });
 
   test('declining the confirmation sends nothing to the client and does not re-post', async () => {

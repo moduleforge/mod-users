@@ -38,7 +38,10 @@ type anonymousResponse struct {
 // and the new device_token. With a device_token it signs that guest back in
 // (200); both are 403 users.byo_identity_disabled when the platform does not
 // allow bring-your-own identities. An unknown token, or one registered for another device, is 401
-// users.invalid_credentials.
+// users.invalid_credentials. An app that is a registered client app is 403
+// `forbidden` users.direct_sign_in_not_allowed (it signs in through its
+// authorization host), checked before a guest is created or a token looked
+// up.
 func (h *Handler) Anonymous(w http.ResponseWriter, r *http.Request) {
 	var req anonymousRequest
 	if !server.Decode(w, r, &req) {
@@ -75,7 +78,7 @@ func (h *Handler) Anonymous(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	appID, err := h.sessions.ResolveApp(r.Context(), req.App)
+	appID, err := h.sessions.ResolveSignInApp(r.Context(), req.App)
 	if err != nil {
 		writeError(w, r, err)
 		return

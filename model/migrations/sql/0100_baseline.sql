@@ -24,21 +24,23 @@
 -- keeps the shape of mod-core's stubs because the access-function generator
 -- overwrites its body at startup.
 --
--- Every function is SECURITY INVOKER but two: mod_users.session_liveness and
--- mod_users.owning_party_gate are the only SECURITY DEFINER functions in this
--- file, and the role that owns the mod_users schema (the role that runs these
--- migrations) owns them. They are the entry points a managed app's database
+-- Every function is SECURITY INVOKER but three: mod_users.session_liveness,
+-- mod_users.owning_party_gate and mod_users.credential_safe_details are the
+-- only SECURITY DEFINER functions in this file, and the role that owns the
+-- mod_users schema (the role that runs these migrations) owns them. They are the entry points a managed app's database
 -- role reaches with a session token, and that role holds no SELECT on
 -- mod_users.sessions or mod_users.session_factors; the INVOKER helpers they
--- call run with the owner's privileges inside them. Each carries a comment
+-- call run with the owner's privileges inside them. credential_safe_details
+-- serves the credential list routes the same role reads without any SELECT on
+-- cred_password, cred_ssh_key or cred_api_key. Each carries a comment
 -- stating what it can reveal: session_liveness answers only for a caller that
 -- presents a session's 128-bit uuid, and owning_party_gate answers one
 -- boolean, whether a live session, or an unrevoked and unexpired credential,
 -- whose principal holds the given profile (for an impersonation session, only
 -- its impersonated profile) meets a party's authentication policy. This file revokes
--- EXECUTE from PUBLIC on both DEFINER functions right after each CREATE and
+-- EXECUTE from PUBLIC on every DEFINER function right after each CREATE and
 -- issues no GRANT: the composing host owns privileges, and grants EXECUTE on
--- both DEFINER functions, and on every INVOKER wrapper that calls them
+-- the DEFINER functions, and on every INVOKER wrapper that calls them
 -- (access_row_permitted), to each application role.
 --
 -- SQLSTATE contract raised by this file (Go helpers live in usersservice):
@@ -1236,7 +1238,10 @@ $$;
 --                       the child session, whose app_id is the client app the
 --                       code is bound to, so the table carries no separate
 --                       client column; the 60 s expiry and single-use
---                       consumption are expires_at and consumed_at.
+--                       consumption are expires_at and consumed_at. A
+--                       delegated code also carries profile_id, the profile
+--                       the host token acted as and the confirmation named; the
+--                       redemption acts as that profile or is refused.
 CREATE TABLE mod_users.auth_challenges (
   id              BIGSERIAL PRIMARY KEY,
   uuid            UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
@@ -1250,7 +1255,16 @@ CREATE TABLE mod_users.auth_challenges (
   expires_at      TIMESTAMPTZ NOT NULL,
   failed_attempts INT NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
   kind            TEXT NOT NULL CHECK (kind IN ('email_code', 'verify_identifier', 'password_reset', 'step_up', 'login_handoff')),
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- The profile a delegated login_handoff code acts as when redeemed; NULL for
+  -- an OIDC sign-in code (the redemption lands by the landing chain) and for
+  -- every other kind. ON DELETE CASCADE: a code whose profile is gone must not
+  -- survive with the profile cleared, because a NULL profile redeems through
+  -- the landing chain and could land on a broader profile than the one the
+  -- user confirmed; deleting the row makes the code unknown instead.
+  profile_id      BIGINT REFERENCES public.profiles(entity_id) ON DELETE CASCADE,
+  CONSTRAINT auth_challenges_profile_only_on_handoff
+    CHECK (profile_id IS NULL OR kind = 'login_handoff')
 );
 
 -- Handoff and password-reset exchanges look a challenge up by its code alone.
@@ -2467,6 +2481,61 @@ END;
 $$;
 -- +goose StatementEnd
 
+-- credential_safe_details: the per-kind, non-secret columns of a principal's
+-- credentials as one JSONB array, an element per active password, active ssh
+-- key and unrevoked api key: {credential_id, identifier_id} for a password,
+-- {credential_id, key_type, public_key, fingerprint_sha256} for an ssh key and
+-- {credential_id, client_id} for an api key, ordered by credential_id. It is
+-- the credential-detail read of the principal and self credential lists. The
+-- result is a JSONB value, not a row set, so the generated query layer sees
+-- one scalar.
+--
+-- SECURITY DEFINER, owned by the role that owns mod_users, chosen over
+-- column-limited SELECT grants because this file issues no GRANT (the
+-- composing host owns privileges), so a column grant would live outside the
+-- baseline: a managed app's database role holds no SELECT on cred_password,
+-- cred_ssh_key or cred_api_key, and this function is how it reads the safe
+-- columns of those three tables without a grant on any of them. It selects no
+-- password hash, no api secret hash and no private key material, and runs
+-- fixed, schema-qualified SQL with no dynamic SQL. What it can reveal to its
+-- caller: for any principal id, that principal's ssh public keys and
+-- fingerprints, password identifier bindings and api client ids, the same
+-- columns the credential list routes render and none of them a secret.
+--
+-- EXECUTE is revoked from PUBLIC right after the CREATE. A composing host
+-- grants EXECUTE on it to each application role that serves the credential
+-- list routes.
+-- +goose StatementBegin
+CREATE FUNCTION mod_users.credential_safe_details(p_principal_id BIGINT) RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE(jsonb_agg(d.detail ORDER BY d.credential_id), '[]'::jsonb)
+    FROM (
+      SELECT p.credential_id,
+             jsonb_build_object('credential_id', p.credential_id, 'identifier_id', p.identifier_id) AS detail
+        FROM mod_users.cred_password p
+       WHERE p.principal_id = p_principal_id AND p.active
+      UNION ALL
+      SELECT k.credential_id,
+             jsonb_build_object('credential_id', k.credential_id, 'key_type', k.key_type,
+                                'public_key', k.public_key, 'fingerprint_sha256', k.fingerprint_sha256)
+        FROM mod_users.cred_ssh_key k
+        JOIN mod_users.credentials c ON c.id = k.credential_id
+       WHERE c.principal_id = p_principal_id AND k.active
+      UNION ALL
+      SELECT a.credential_id,
+             jsonb_build_object('credential_id', a.credential_id, 'client_id', a.client_id)
+        FROM mod_users.cred_api_key a
+        JOIN mod_users.credentials c ON c.id = a.credential_id
+       WHERE c.principal_id = p_principal_id AND c.revoked_at IS NULL
+    ) d
+$$;
+-- +goose StatementEnd
+REVOKE EXECUTE ON FUNCTION mod_users.credential_safe_details(BIGINT) FROM PUBLIC;
+
 -- ===========================================================================
 -- Access function stub
 -- ===========================================================================
@@ -2493,6 +2562,7 @@ $$;
 
 DROP FUNCTION IF EXISTS public.accessible_user_ids_for_actor(BIGINT, INT[]);
 
+DROP FUNCTION IF EXISTS mod_users.credential_safe_details(BIGINT);
 DROP FUNCTION IF EXISTS mod_users.credential_liveness(UUID, UUID, UUID);
 DROP FUNCTION IF EXISTS mod_users.session_liveness(UUID, UUID, UUID);
 DROP FUNCTION IF EXISTS mod_users.access_row_permitted(BIGINT, BIGINT, BIGINT, BIGINT, BIGINT, BOOLEAN);

@@ -28,10 +28,6 @@ const (
 	codeChallengeMethodS256 = "S256"
 )
 
-// codeRateLimited is the top-level error code of a refusal by a rate limit
-// (HTTP 429).
-const codeRateLimited = "rate_limited"
-
 // authorizeRequest is the body of POST /v1/session/authorize.
 type authorizeRequest struct {
 	// ClientID is the client app's slug.
@@ -134,15 +130,13 @@ func (h *SessionHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		sessionID, acting, clientAudience = id.SessionID, id.ProfileUUID, id.ClientAudience
 	}
 	// Every call counts toward the limit, refused ones included.
-	allowed := h.sessions.AllowAuthorize(sessionID)
+	allowed, retryAfter := h.sessions.AllowAuthorize(sessionID)
 	var req authorizeRequest
 	if !server.Decode(w, r, &req, apiresp.WithMaxBytes(maxAuthorizeBody)) {
 		return
 	}
 	if !allowed {
-		apiresp.WriteJSON(w, http.StatusTooManyRequests, apiresp.Envelope{Error: apiresp.ErrorBody{
-			Code: codeRateLimited, Message: "too many authorize requests; try again shortly",
-		}})
+		apiresp.WriteError(w, r, apiresp.RateLimited(retryAfter))
 		return
 	}
 	if clientAudience {

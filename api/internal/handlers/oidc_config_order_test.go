@@ -252,7 +252,7 @@ func TestOrderOIDC_ComposedRouter_NoRequireAuth(t *testing.T) {
 		})
 		r.Route("/principals", func(r chi.Router) {
 			r.Use(requireAuth)
-			principals.RegisterPrincipalRoutes(r, principals.NewPrincipalsHandler(nil))
+			principals.RegisterPrincipalRoutes(r, principals.NewPrincipalsHandler(nil, nil))
 		})
 		r.Route("/session", func(r chi.Router) {
 			r.Use(requireAuth)

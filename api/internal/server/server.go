@@ -101,7 +101,9 @@ func corsOptions(cfg *config.Config) (cors.Options, bool) {
 		// writes carry it; without it the browser preflight for those calls fails,
 		// which implies a cross-origin setup client could never complete them.
 		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type", "X-App", "X-Request-ID", "X-Setup-Token"},
-		ExposedHeaders: []string{"X-Request-ID"},
+		// Retry-After is exposed so a cross-origin client can read the delay on
+		// a 429 rate_limited response.
+		ExposedHeaders: []string{"X-Request-ID", "Retry-After"},
 		// Credentials stay allowed for an explicit allow-list and off for the
 		// wildcard. The API authenticates with bearer tokens; the consumers of
 		// credentialed CORS are the two OIDC start POSTs, which send

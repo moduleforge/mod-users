@@ -19,6 +19,7 @@ import (
 
 	"github.com/moduleforge/core-api/apiresp"
 	localauth "github.com/moduleforge/mod-users/api/internal/auth"
+	"github.com/moduleforge/mod-users/api/internal/config"
 	"github.com/moduleforge/mod-users/api/internal/server"
 	svc "github.com/moduleforge/mod-users/api/internal/service"
 )
@@ -27,19 +28,33 @@ import (
 // NewPrincipalsHandler.
 type PrincipalsHandler struct {
 	users *svc.UserService
+	// remote is the authorization host this deployment delegates sign-in to,
+	// nil when the deployment is its own host (see RegisterPrincipalRoutes).
+	remote *config.RemoteHost
 }
 
 // NewPrincipalsHandler constructs the /v1/principals handler over the user
-// service, which must have been wired with UserService.WithSelfService.
-func NewPrincipalsHandler(users *svc.UserService) *PrincipalsHandler {
-	return &PrincipalsHandler{users: users}
+// service, which must have been wired with UserService.WithSelfService. remote
+// is the deployment's authorization host (config.AuthConfig.RemoteHost), nil
+// when the deployment is its own host.
+func NewPrincipalsHandler(users *svc.UserService, remote *config.RemoteHost) *PrincipalsHandler {
+	return &PrincipalsHandler{users: users, remote: remote}
 }
 
 // RegisterPrincipalRoutes mounts the /v1/principals routes onto r. The caller
 // applies the authentication middleware (auth.NewRequireAuth) first.
+//
+// A client app (a handler constructed with a remote authorization host)
+// mounts only the reads: GET /, GET /{uuid} and GET /{uuid}/credentials.
+// Disable, enable and the credential writes are the authorization host's and
+// answer 404 there.
 func RegisterPrincipalRoutes(r chi.Router, h *PrincipalsHandler) {
 	r.Get("/", h.List)
 	r.Get("/{uuid}", h.Get)
+	if h.remote != nil {
+		r.Get("/{uuid}/credentials", h.ListCredentials)
+		return
+	}
 	r.Post("/{uuid}/disable", h.Disable)
 	r.Post("/{uuid}/enable", h.Enable)
 	r.Get("/{uuid}/credentials", h.ListCredentials)
