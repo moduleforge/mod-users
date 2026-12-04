@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 1
-    tasks_added: 1
+    tasks_added: 2
 phases:
     - number: 4
       slug: upstream-pins
@@ -156,7 +156,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 1
+      tasks_added: 2
       remediates_phase: 6
       tasks:
         - number: 1
@@ -168,6 +168,18 @@ phases:
           findings:
             - HGhT
             - wiuc
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 2
+          slug: end-direct-sessions-on-origin-registration
+          title: End Direct Sessions of an App When It Becomes a Registered Client App
+          path: phase-10-remediation-01/002-end-direct-sessions-on-origin-registration.md
+          done: false
+          tier: sonnet-high
+          findings:
+            - CLqL
           git:
             branch: null
             commit: []
