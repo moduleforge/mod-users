@@ -3962,3 +3962,23 @@ items:
         recommendation:
           Settle which signature is authoritative; when mod-core adopts the two-argument form, pass the refusing limiter's window at all three call sites.
         Open question (surfaced, internal escalation off): Which apiresp.RateLimited signature is authoritative, the standard's two-argument form or mod-core's one-argument form? Option A (recommended): amend the docs-mf-standards standard to the one-argument form, clamp owned by the producer (standards-repo change only). Option B: change mod-core to the two-argument form, clamp in the writer (mod-core API change, pin bump, mod-users call sites pass the window).
+    - title: When UseRefreshToken refuses a row read as u…
+      id: gskd
+      date: "2026-12-04"
+      tags:
+        - type:bug
+        - priority:unspecified
+        - effort:unspecified
+        - plan/phase:remediation-02
+        - plan/slug:auth-host-hardening-decisions
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/session_flows.go
+        lines: 320-330
+        severity: minor
+        confidence: medium
+        concerns: correctness
+        description:
+          When UseRefreshToken refuses a row read as unspent, expired versus lost-race is now decided by comparing presented.ExpiresAt with the application clock (s.now()), whereas UseRefreshToken filters on the database now(). With clock skew between app and DB (app behind), a token the DB considers expired but the app does not is classified as reuse and revokes the whole session instead of returning ErrSessionRevoked. The earlier code re-read the row and used used_at, which was skew-free.
+        recommendation:
+          Accept as a narrow edge case, or keep the skew-free signal by re-reading only in this rare branch (used_at set means reuse). Alternatively note the skew assumption in the comment.
