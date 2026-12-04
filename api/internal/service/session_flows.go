@@ -380,21 +380,33 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 // The code is bound to the browser that started the flow: the challenge stored
 // with it is the SHA-256 of a verifier only that browser holds, and the exchange
 // must present the verifier. The verifier is checked, in constant time, inside
-// the same transaction as the consumption, and a wrong or malformed verifier
-// still spends the code: each code admits one verifier attempt.
+// the same transaction as the consumption.
 //
-// Errors: ErrInvalidCredentials for an unknown, expired or spent code, or a
-// missing, malformed or wrong verifier (indistinguishable); ErrSessionRevoked
-// when the session, or a delegated child's parent, is not live;
-// ProfileUnavailable when the challenge's profile is not available or not
-// admitted by the app gate (the refusal spends the code).
+// The code is single use: every redemption attempt that reaches a matching
+// code spends it, whatever the outcome (a wrong or malformed verifier, a dead
+// session, a refusing app gate, an unavailable profile, a success), except an
+// internal error, which rolls the consumption back so a transient failure does
+// not burn a code a correct client could still redeem. A refusal commits the
+// consumption and nothing else: no refresh lineage, no host cookie, no
+// observation. A request with no verifier is refused before the code is read
+// and leaves it usable.
+//
+// Errors: ErrInvalidCredentials for an unknown, expired or spent code, a
+// missing, malformed or wrong verifier, or a code with no session
+// (indistinguishable); ErrSessionRevoked when the session, or a delegated
+// child's parent, is not live; ProfileUnavailable when the challenge's profile
+// is not available or not admitted by the app gate; ErrAppLoginNotGranted when
+// the app's invite-only gate admits none of the session's profiles; the app
+// gate's step-up action when it demands one.
 func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier string) (TokenResponse, error) {
 	if verifier == "" {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
 	var (
-		resp    TokenResponse
-		spent   bool
+		resp TokenResponse
+		// refused is the refusal of a consumed code. The closure records it and
+		// returns nil, so the transaction commits the consumption, and it is
+		// returned after the commit. It is set only before any other write.
 		refused error
 	)
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
@@ -407,12 +419,12 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 			return err
 		}
 		if !localauth.VerifyHandoff(verifier, ch.BindingHash) {
-			// Commit the consumption: the failed attempt spends the code.
-			spent = true
+			refused = ErrInvalidCredentials
 			return nil
 		}
 		if ch.SessionID == 0 {
-			return ErrInvalidCredentials
+			refused = ErrInvalidCredentials
+			return nil
 		}
 		sess, err := q.GetSessionByID(ctx, ch.SessionID)
 		if err != nil {
@@ -421,7 +433,8 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 		if live, err := s.sessionLive(ctx, q, sess); err != nil {
 			return err
 		} else if !live {
-			return ErrSessionRevoked
+			refused = ErrSessionRevoked
+			return nil
 		}
 		sc, err := s.loadSessionContext(ctx, tx, sess)
 		if err != nil {
@@ -436,7 +449,6 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 			return err
 		}
 		if refusal != nil {
-			// Commit the consumption: a refused redemption spends the code.
 			refused = refusal
 			return nil
 		}
@@ -454,9 +466,6 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 	if err != nil {
 		return TokenResponse{}, err
 	}
-	if spent {
-		return TokenResponse{}, ErrInvalidCredentials
-	}
 	if refused != nil {
 		return TokenResponse{}, refused
 	}
@@ -470,13 +479,15 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 // ProfileUnavailable and nothing else is tried, because a fallback could land
 // on a profile broader than the confirmed one. A code with no profile (an OIDC
 // sign-in) runs the landing chain with the app's invite-only gate, whose
-// ErrAppLoginNotGranted is returned in err and rolls the consumption back. The
-// caller commits the code's consumption on a non-nil refusal.
+// refusal is ErrAppLoginNotGranted. A step-up action the app gate demands is a
+// refusal too. err is an internal error only. The caller commits the code's
+// consumption on a non-nil refusal and rolls it back on a non-nil err.
 func (s *SessionService) landHandoff(ctx context.Context, tx pgx.Tx, q usersdb.Querier, sc sessionContext, sess usersdb.Session, user usersdb.User, profileID int64) (landed *ProfileView, views []ProfileView, refusal, err error) {
 	if profileID != 0 {
 		views, err = s.sessionViews(ctx, tx, sc)
 		if err != nil {
-			return nil, nil, nil, err
+			refusal, err = gateRefusal(err)
+			return nil, nil, refusal, err
 		}
 		v, ok := findViewByID(views, profileID)
 		switch {
@@ -500,12 +511,23 @@ func (s *SessionService) landHandoff(ctx context.Context, tx pgx.Tx, q usersdb.Q
 		userDefaultProfileID:       user.DefaultProfileID.Int64,
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		refusal, err = gateRefusal(err)
+		return nil, nil, refusal, err
 	}
 	if landed == nil && sc.inviteOnly && !anyAvailable(views) && anyGateLocked(views) {
-		return nil, nil, nil, ErrAppLoginNotGranted
+		return nil, nil, ErrAppLoginNotGranted, nil
 	}
 	return landed, views, nil, nil
+}
+
+// gateRefusal splits an error from listing the session's profiles: the step-up
+// action the app's login gate demands is a refusal, anything else is an
+// internal error.
+func gateRefusal(err error) (refusal, internal error) {
+	if isStepUpRequired(err) {
+		return err, nil
+	}
+	return nil, err
 }
 
 // factorDefaultProfile returns the default_profile_id of the session's first

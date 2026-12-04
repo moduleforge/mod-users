@@ -7,14 +7,17 @@ package integration
 // authentication middleware, token carrier and the host's CORS middleware.
 // Each case names the threat it covers.
 //
-//	codes (replay, expiry, PKCE, parent revoked)            TestSecurityMatrix_Codes
+//	codes (replay, expiry, PKCE, parent revoked; a refused
+//	  redemption spends the code and mints nothing)         TestSecurityMatrix_Codes
 //	delegation sources (child, impersonation, dead host,
 //	  client audience)                                      TestSecurityMatrix_DelegationSources
 //	direct sign-in naming a client app (password, email
 //	  code, register, guest, session creation)              TestSecurityMatrix_DirectSignIn
 //	audience confusion                                      TestSecurityMatrix_AudienceConfusion
 //	client-credentials gate                                 TestSecurityMatrix_ClientCredentialsGate
-//	access gate (child requests, redemption)                TestSecurityMatrix_AccessGate
+//	access gate (child requests, redemption; a refused
+//	  redemption spends the code, restoring the grant
+//	  does not revive it)                                   TestSecurityMatrix_AccessGate
 //	CORS                                                    TestSecurityMatrix_CORS
 //	host cookie                                             TestSecurityMatrix_HostCookie
 //	cascade and lifetime                                    TestSecurityMatrix_CascadeAndLifetime
@@ -49,6 +52,22 @@ func (r *resp) wantNoTokens(t *testing.T, what string) {
 		if strings.Contains(string(r.raw), `"`+leak+`"`) {
 			t.Errorf("%s: the refusal carries %s: %s", what, leak, r.raw)
 		}
+	}
+}
+
+// wantSpentAndUnminted fails unless the code's challenge is consumed and its
+// session holds no refresh token: a refused redemption commits the consumption
+// and nothing else.
+func (s *stack) wantSpentAndUnminted(t *testing.T, what, code string) {
+	t.Helper()
+	if n := s.scanInt64(t, "consumed code", `
+SELECT count(*) FROM mod_users.auth_challenges WHERE code_hash = $1 AND consumed_at IS NOT NULL`, svc.HashToken(code)); n != 1 {
+		t.Errorf("%s: the code's challenge is not consumed", what)
+	}
+	if n := s.scanInt64(t, "refresh tokens", `
+SELECT count(*) FROM mod_users.session_refresh_tokens r JOIN mod_users.auth_challenges c ON c.session_id = r.session_id
+ WHERE c.code_hash = $1`, svc.HashToken(code)); n != 0 {
+		t.Errorf("%s: the refused redemption minted %d refresh tokens for the code's session", what, n)
 	}
 }
 
@@ -116,6 +135,11 @@ func TestSecurityMatrix_Codes(t *testing.T) {
 			t.Fatalf("redemption after the parent's logout = %d, want 401; body=%s", r.status, r.raw)
 		}
 		r.wantNoTokens(t, "revoked parent")
+		// The refusal spends the code: a retry is refused as a spent code.
+		env.wantSpentAndUnminted(t, "revoked parent", code)
+		r = redeem(t, handoffBody(code))
+		r.wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
+		r.wantNoTokens(t, "retry after a revoked parent")
 	})
 
 	t.Run("expired parent: the code of its child is refused", func(t *testing.T) {
@@ -482,6 +506,14 @@ func TestSecurityMatrix_AccessGate(t *testing.T) {
 		r := env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code))
 		r.wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "app_login_not_granted")
 		r.wantNoTokens(t, "redemption without the grant")
+		env.wantSpentAndUnminted(t, "redemption without the grant", code)
+		// The refusal spent the code: restoring the grant does not revive it.
+		env.grantLogin(t, personal, c.id)
+		r = env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code))
+		r.wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
+		r.wantNoTokens(t, "retry after the grant is restored")
+		env.wantSpentAndUnminted(t, "retry after the grant is restored", code)
+		env.exec(t, "remove grant", `DELETE FROM grants WHERE actor_id = $1 AND target_id = $2`, personal, c.id)
 	})
 
 	t.Run("child requests refused on the next request after the grant is removed", func(t *testing.T) {
