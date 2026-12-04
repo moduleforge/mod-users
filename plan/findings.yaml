@@ -9,39 +9,6 @@ items:
         - priority:medium
         - effort:small
       text: 'SessionService.ExchangeHandoff (api/internal/service/session_flows.go) spends a login_handoff code on every redemption that reaches a matching code, whatever the outcome (wrong verifier, code with no session, dead session or dead delegated parent, ErrAppLoginNotGranted, ProfileUnavailable, the app gate''s step-up action, success), and rolls the consumption back only on an internal error; a refusal commits nothing but the consumption. The durable docs state only that a failed verifier and a profile refusal spend the code: docs/architecture/sessions-and-tokens.md ("The OIDC handoff code" step 4 and "Delegated child sessions" Creation), docs/mod-users-spec.md (POST /v1/auth/handoff bullet, "Delegated sessions and the authorization host", "Handoff code binding"), and the Handoff handler doc comment in api/internal/handlers/auth/token.go. They should state the full single-use rule.'
-    - title: Spend-on-refusal is asserted for the verifie…
-      id: BAXe
-      date: "2026-12-04"
-      tags:
-        - type:security
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:medium
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/integration/auth_host_security_integration_test.go
-        lines: 502-517
-        severity: suggestion
-        confidence: high
-        concerns: security
-        description:
-          Spend-on-refusal is asserted for the verifier mismatch, the dead parent
-          (ErrSessionRevoked) and the profile-bound refusal (ProfileUnavailable),
-          but not for the two remaining refusal classes in ExchangeHandoff: the
-          landing-chain ErrAppLoginNotGranted (profile-less code on an invite-only
-          app) and the app gate's step-up action routed through gateRefusal. A
-          regression that reclassified isStepUpRequired errors as internal would
-          silently re-enable retries of a refused code. The internal-error rollback
-          path itself has no test (inTx takes a concrete pool); on review it is
-          reachable only after the verifier matched, so it cannot be used by a
-          party without the verifier to un-spend a code.
-        recommendation:
-          Add matrix steps that drive a step-up refusal at redemption (for example
-          a gate demanding a fresher auth_time) and an ErrAppLoginNotGranted
-          refusal on a profile-less code, each followed by wantSpentAndUnminted
-          and a retry expecting 401 users.invalid_credentials. Add a unit test of
-          gateRefusal that a step-up error is a refusal and any other error is
-          internal.
     - title: RevokeDirectSessionsOfApp filters on app_id…
       id: I1Xr
       date: "2026-12-04"
@@ -320,4 +287,23 @@ closed:
         register an origin, refresh answers 401 users.session_revoked with no
         tokens, and GET /v1/session with the old access token is refused. The
         residual concurrent-login race is tracked separately as zV5e.
+      date: "2026-12-04"
+    - id: BAXe
+      title: Spend-on-refusal is asserted for the verifie…
+      disposition: dismissed
+      reason: |-
+        Already fixed by phase-10 task 003 (commit e9e204c1), with the same
+        evidence as 2uRH: the TestSecurityMatrix_AccessGate step-up redemption
+        subtest asserts the action-required answer, wantSpentAndUnminted and a
+        401 users.invalid_credentials retry, and
+        TestGateRefusal_ClassifiesStepUpAsRefusal
+        (api/internal/service/session_flows_test.go) pins that gateRefusal
+        classifies a wrapped step-up error as a refusal and any other error as
+        internal, the unit test this finding asked for. The ErrAppLoginNotGranted-on-
+        a-profile-less-code step is moot: after task 001 a profile-less delegated
+        code is refused before the landing chain, and OIDC sign-in sessions carry
+        no app (pinned by the existing "OIDC sign-in carries no app" subtest), so
+        the invite-only landing refusal is not reachable through a redemption a
+        client app can make. The finding itself notes the internal-error rollback
+        cannot be used to un-spend a code without the verifier.
       date: "2026-12-04"
