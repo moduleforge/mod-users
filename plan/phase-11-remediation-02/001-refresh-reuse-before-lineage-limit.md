@@ -33,3 +33,7 @@ tier: sonnet-high
 - Finding `fjPj` in this plan's plan/findings.yaml: `SessionService.Refresh` consults the refresh lineage limit before reuse detection, so a used-token replay can answer 429 instead of revoking the session.
 - Finding `Jg6H` in this plan's plan/findings.yaml: `Refresh` re-queries `GetRefreshTokenByHash` in the `UseRefreshToken` `ErrNoRows` branch although the row was already fetched.
 - Finding `CHxT` in this plan's plan/findings.yaml: the failures-only lineage limit's doc comment does not state that a stale token of a lineage can lock it for one window and that concurrent failures can overshoot the limit.
+
+## Status
+
+Outcome: succeeded (2026-12-03). `SessionService.Refresh` in `api/internal/service/session_flows.go` revokes for reuse when the fetched row has `UsedAt` set, before the lineage limit; the second `GetRefreshTokenByHash` is removed. A token read as unspent that `UseRefreshToken` refuses is `ErrSessionRevoked` when its fetched `ExpiresAt` is past and reuse otherwise (lost race). The doc comment is rewritten. New integration test `TestRateLimit_UsedTokenReplayIsReuseOnExhaustedLineage` in `api/internal/integration/auth_rate_limit_integration_test.go`. Validation: `make build.api`, `make lint`, `make test` pass; `./internal/integration` suite passes on an ephemeral postgres:16.

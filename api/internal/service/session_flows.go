@@ -259,20 +259,25 @@ func (s *SessionService) RequestLoginCode(ctx context.Context, email string) err
 // lineage and expires AUTH_SESSION_IDLE_TIMEOUT from now.
 //
 // Errors: ErrRefreshReuse (after revoking the whole session with reason
-// refresh_reuse, committed) when the token was already used; ErrSessionRevoked
-// for an unknown or expired token or a session that is not live (a
-// delegated child whose parent is revoked or expired included); the
-// profile's unavailability (ProfileUnavailable, ErrAppLoginNotGranted), in
-// which case the rotation is rolled back and the token stays usable;
-// ErrRefreshLineageLimited, before any write, when the presented token's
-// lineage has taken AUTH_REFRESH_FAILURE_LIMIT failed refreshes in the current
-// one-minute window.
+// refresh_reuse, committed) when the token was already used, whatever the
+// lineage's failure count; ErrSessionRevoked for an unknown or expired token
+// or a session that is not live (a delegated child whose parent is revoked or
+// expired included); the profile's unavailability (ProfileUnavailable,
+// ErrAppLoginNotGranted), in which case the rotation is rolled back and the
+// token stays usable; ErrRefreshLineageLimited, before any write, when an
+// unspent token's lineage has taken AUTH_REFRESH_FAILURE_LIMIT failed
+// refreshes in the current one-minute window.
 //
 // The lineage limit counts failed attempts only, and only once the presented
 // token resolves to a stored refresh token: an unknown token counts toward no
-// lineage, and a successful refresh never counts, so neither a guessed token
-// nor a known lineage id can lock the holder out. Every refusal above except
-// an internal error counts as a failure.
+// lineage, and a successful refresh never counts, so a guessed token cannot
+// lock the holder out. Whoever holds a token of the lineage, a stale one
+// included, can exhaust it for one window by failing refreshes, which refuses
+// the lineage's unspent tokens with ErrRefreshLineageLimited; a spent token is
+// never limited, because replaying it always triggers reuse revocation. Every
+// refusal above except an internal error counts as a failure. The limit
+// check and the failure record are not atomic, so concurrent failures can
+// overshoot the limit slightly.
 func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profileUUID uuid.UUID) (TokenResponse, error) {
 	if refreshToken == "" {
 		return TokenResponse{}, ErrSessionRevoked
@@ -293,24 +298,23 @@ func (s *SessionService) Refresh(ctx context.Context, refreshToken string, profi
 		if err != nil {
 			return fmt.Errorf("sessions: look up refresh token: %w", err)
 		}
+		lineage = presented.LineageUuid
+		if presented.UsedAt != nil {
+			reuse = true
+			return s.revokeForReuse(ctx, tx, q, presented.SessionID)
+		}
 		if s.refreshLineageExhausted(presented.LineageUuid) {
 			return ErrRefreshLineageLimited
 		}
-		lineage = presented.LineageUuid
 		used, err := q.UseRefreshToken(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
-			prior, err := q.GetRefreshTokenByHash(ctx, hash)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrSessionRevoked
-			}
-			if err != nil {
-				return fmt.Errorf("sessions: look up refresh token: %w", err)
-			}
-			if prior.UsedAt == nil {
+			// The presented row was unused when read: either it has
+			// expired, or a concurrent refresh used it first.
+			if !presented.ExpiresAt.Time.After(s.now()) {
 				return ErrSessionRevoked // expired
 			}
 			reuse = true
-			return s.revokeForReuse(ctx, tx, q, prior.SessionID)
+			return s.revokeForReuse(ctx, tx, q, presented.SessionID)
 		}
 		if err != nil {
 			return fmt.Errorf("sessions: use refresh token: %w", err)
