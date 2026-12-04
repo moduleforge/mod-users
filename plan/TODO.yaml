@@ -257,7 +257,7 @@ phases:
           findings:
             - zAeq
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-11-002
             commit: []
             merge: null
         - number: 3
