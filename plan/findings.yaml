@@ -303,6 +303,15 @@ items:
           Client-IP limits key on the full IPv6 address. A client holding a /64 can rotate addresses to get fresh counters, and attacker-chosen keys can also evict other keys when the 65536-entry store is full, restarting their counters. This is a deliberate bounded-store trade-off consistent with the design (eviction never refuses new keys), but it weakens per-IP brute-force protection for IPv6.
         recommendation:
           Optionally key IPv6 clients on their /64 prefix and document the eviction trade-off alongside the limits; not blocking.
+    - title: Spec says per-IP sign-in throttle absent
+      id: ANry
+      date: "2026-12-04"
+      tags:
+        - type:documentation
+        - plan/phase:rate-limited-routes
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Agent-authored report data: docs/mod-users-spec.md line 423 states per-IP throttling of sign-in is absent; it is now false because AUTH_TOKEN_RATE_LIMIT rate-limits /v1/auth/token per client IP (also handoff). Update the passage to describe the current limits. Also from the reachability check: api/server/CLAUDE.md is not reachable from README.md, and 7 README-rooted links dangle into the empty docs/mf-standards submodule (likely checkout state, verify). Source report: .flow/reports/auth-host-hardening-decisions/phase-07/readme-reachability-20261204T030740Z-c9b4fa3d.yaml (rejected by ingest for severity ''low'').'
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
