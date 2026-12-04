@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: Out-of-scope constructor edits in handlers
-      id: Zr6Y
-      date: "2026-12-03"
-      tags:
-        - type:ambiguity
-        - plan/phase:remote-routes-and-authorize-401
-        - priority:unspecified
-        - effort:unspecified
-      text: 'Task 001 edited two files outside its listed scope: api/internal/handlers/oidc_config_order_test.go and api/internal/integration/order_integration_test.go. Each change is a one-line constructor call update forced by the new handler signatures. The api/internal/handlers/ directory root was not in the task''s scope list. The manager should confirm the scope list is updated or the edits accepted.'
     - title: Credentials read 500s under managed grants
       id: OlOS
       date: "2026-12-03"
@@ -103,4 +94,17 @@ items:
           Reviewed, no defect. In remote mode only the three GETs (profiles, authn-policy, credential-authorizations) and GET principals routes are mounted; every POST/PUT/PATCH/DELETE of principals, parties and profiles is absent (404/405), and the remaining read routes are mounted identically in both modes with the same middleware (requireOIDCConfirmed, requireAuth) and the same service-layer authorization, so authz parity holds. Enumerated writes in the non-remote branch match the unmounted set exactly. The gate is a nil check on the injected remote host from cfg.Auth.RemoteHost(), set at construction in main.go and module yaml, not a request-controlled value. Note the 405-vs-404 difference on shared paths is a minor route-existence signal only, behind authentication. Out of this diff: writes in other registrars (me, impersonation) were not in scope and not reviewed for remote gating.
         recommendation:
           No change required. Composition roots app-mfmanager/app-mftodo must be regenerated (finding lYZX); until then they fail to compile, not an exposure.
-closed: []
+closed:
+    - id: Zr6Y
+      title: Out-of-scope constructor edits in handlers
+      disposition: dismissed
+      reason: |-
+        Stamped ambiguity by default. On reading, it raises no open question.
+        Not actionable: phase 5 task 001's own Requirement 3 (Wiring) directs
+        updating "any other test constructor call (grep -rn
+        "NewPrincipalsHandler\|NewPartiesHandler" api)". So the two one-line
+        edits at api/internal/handlers/oidc_config_order_test.go:255 and
+        api/internal/integration/order_integration_test.go:78,84 are within
+        the task's stated scope. Nothing needs to change and no decision is
+        pending.
+      date: "2026-12-04"
