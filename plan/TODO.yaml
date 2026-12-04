@@ -191,7 +191,7 @@ phases:
           slug: pin-step-up-redemption-spend
           title: Pin Spend-and-Refuse for the Step-Up Refusal at Handoff Redemption
           path: phase-10-remediation-01/003-pin-step-up-redemption-spend.md
-          done: false
+          done: true
           tier: sonnet-med
           findings:
             - BAXe
