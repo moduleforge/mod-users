@@ -218,6 +218,139 @@ items:
           Client-IP limits key on the full IPv6 address. A client holding a /64 can rotate addresses to get fresh counters, and attacker-chosen keys can also evict other keys when the 65536-entry store is full, restarting their counters. This is a deliberate bounded-store trade-off consistent with the design (eviction never refuses new keys), but it weakens per-IP brute-force protection for IPv6.
         recommendation:
           Optionally key IPv6 clients on their /64 prefix and document the eviction trade-off alongside the limits; not blocking.
+    - title: When UseRefreshToken refuses a row read as u…
+      id: gskd
+      date: "2026-12-04"
+      tags:
+        - type:bug
+        - plan/phase:remediation-02
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/session_flows.go
+        lines: 320-330
+        severity: minor
+        confidence: medium
+        concerns: correctness
+        description:
+          When UseRefreshToken refuses a row read as unspent, expired versus lost-race is now decided by comparing presented.ExpiresAt with the application clock (s.now()), whereas UseRefreshToken filters on the database now(). With clock skew between app and DB (app behind), a token the DB considers expired but the app does not is classified as reuse and revokes the whole session instead of returning ErrSessionRevoked. The earlier code re-read the row and used used_at, which was skew-free.
+        recommendation:
+          Accept as a narrow edge case, or keep the skew-free signal by re-reading only in this rare branch (used_at set means reuse). Alternatively note the skew assumption in the comment.
+    - title: Lost-race versus expired is now decided in G…
+      id: z1GF
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - plan/phase:remediation-02
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/session_flows.go
+        lines: 633-640
+        severity: minor
+        confidence: low
+        concerns: security
+        description:
+          Lost-race versus expired is now decided in Go with s.now() against presented.ExpiresAt, while UseRefreshToken decides with the database now() (expires_at > now()). If the app clock lags the database clock, a token that the database already treats as expired but the app still sees as unexpired is classified as reuse, which revokes the whole session (refresh_reuse) instead of returning ErrSessionRevoked. Reachable only within the clock-skew window around expiry, and only for a holder of the token; impact is an unwanted session revocation, not an auth bypass. The reuse-before-limit ordering itself is correct: a spent token (UsedAt set) revokes before refreshLineageExhausted, and revokeSessionInTx is a no-op on an already revoked session, so replay is idempotent.
+        recommendation:
+          Make the tie-break use the same clock as the update, for example have UseRefreshToken's miss path re-read with the database clock, or treat the row as expired when the app clock is within a small skew margin of expires_at, so skew cannot turn an expiry into a reuse revocation.
+    - title: AUTH_TRUSTED_PROXIES is shipped as an empty…
+      id: tBi2
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - plan/phase:remediation-02
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: deploy/k8s/base/configmap.yaml
+        lines: 698-702
+        severity: minor
+        confidence: medium
+        concerns: security
+        description:
+          AUTH_TRUSTED_PROXIES is shipped as an empty string in the k8s configmap and commented out in the Cloud Run manifest, so the manifests add no enforcement: a deployment applied as-is still keys every client on the proxy address, and the only change is a startup slog.Warn. Behind the proxy all clients then share one per-IP bucket on /v1/auth/token and /v1/auth/handoff, so a single client can exhaust it and lock out every other user (availability), and per-IP limiting gives no per-client protection. This is fail-open to global buckets, not a spoofing bypass; empty trusts no X-Forwarded-For, so XFF forgery is not possible. The parser also accepts broad prefixes such as 0.0.0.0/0, which would make the rightmost-untrusted walk meaningless; that is operator-controlled.
+        recommendation:
+          Consider failing startup in serverless and k8s when AUTH_TRUSTED_PROXIES is empty unless an explicit opt-out is set, or at least leave the value unset with a required placeholder so kustomize overlays must supply it. Optionally warn on prefixes of /0 to /8 for IPv4 and /0 to /16 for IPv6.
+    - title: The shipped k8s configmap sets AUTH_TRUSTED_…
+      id: DN7h
+      date: "2026-12-04"
+      tags:
+        - type:bug
+        - plan/phase:remediation-02
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/config/config.go
+        lines: 208-214
+        severity: suggestion
+        confidence: medium
+        concerns: correctness
+        description:
+          The shipped k8s configmap sets AUTH_TRUSTED_PROXIES to an empty string, so a deployment applying the base manifest unchanged logs the new startup warning on every boot. That matches the intent (explicit topology plus a warning) but means the default manifest is still the unsafe global-bucket configuration until the operator edits it.
+        recommendation:
+          No change required; optionally mention in docs/deploy notes that the manifest value must be set before production use.
+    - title: Resolve already holds a parsed netip.Addr an…
+      id: grrg
+      date: "2026-12-04"
+      tags:
+        - type:optimization
+        - plan/phase:remediation-02
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/clientip/clientip.go
+        lines: 101-115
+        severity: suggestion
+        confidence: medium
+        concerns: efficiency
+        description:
+          Resolve already holds a parsed netip.Addr and stringifies it; LimitKey then re-parses that string (netip.ParseAddr) and re-stringifies the key. This is a small constant-cost redundancy per request on /v1/auth/token and /v1/auth/handoff, with no complexity regression. The handler calls ClientIP then AllowX, so the parse happens once per limiter call (the token path also parses in Resolve). Not a regression against the prior code in any meaningful way.
+        recommendation:
+          Optional: have Resolver.LimitKey derive the key from the netip.Addr directly, without the string round-trip. Not needed at current rates.
+    - title: LimitKey is correct for the cases reviewed.…
+      id: c7d4
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - plan/phase:remediation-02
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/clientip/clientip.go
+        lines: 64-76
+        severity: suggestion
+        confidence: medium
+        concerns: security
+        description:
+          LimitKey is correct for the cases reviewed. IPv4 and IPv4-mapped addresses key on the exact IPv4 form, zones are dropped, and malformed or non-IP values pass through unchanged. An IPv6 address maps to a masked /64 prefix string such as 2001:db8:1:2::/64, which cannot collide with an IPv4 key or with a parseable address. The function is idempotent, because a prefix string fails ParseAddr and passes through, so double application is harmless. XFF entries that are malformed at the rightmost trusted position fall back to the peer. Residual points: (1) a /64 is the unit, so a client delegated a /56 or /48 can still rotate across /64s to get a fresh budget; (2) hosts that share one /64, such as some cloud or mobile-carrier allocations, share one budget, so one tenant can throttle neighbours; (3) all non-IP peers (non-TCP listeners) share a single key.
+        recommendation:
+          Accept as designed. Optionally document the /64 assumption and consider a second coarser tier, for example /48 at a higher limit, if rotation abuse is observed.
+    - title: Replaying a spent token is never limited by…
+      id: FtU3
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - plan/phase:remediation-02
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/session_flows.go
+        lines: 614-618
+        severity: suggestion
+        confidence: medium
+        concerns: security
+        description:
+          Replaying a spent token is never limited by the lineage failure limit; each replay on an already revoked session still runs the transaction, writes a Warn log naming the session, and records a failure that nothing then checks. It is bounded only by the per-client-IP token limit, so a holder of a stale token can generate log noise and DB work at the per-IP rate. The two outcomes also differ observably (401 refresh_reuse versus 429 rate_limited), but that distinction is available only to a holder of the token, so it does not enable enumeration of unknown tokens.
+        recommendation:
+          Optionally downgrade the log to Info or skip the warning when RevokeSession reports no rows, so repeated replays of an already revoked session are cheap and quiet.
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
