@@ -1,0 +1,30 @@
+version: 2
+items:
+    - title: Out-of-scope constructor edits in handlers
+      id: Zr6Y
+      date: "2026-12-03"
+      tags:
+        - type:ambiguity
+        - plan/phase:remote-routes-and-authorize-401
+        - priority:unspecified
+        - effort:unspecified
+      text: 'Task 001 edited two files outside its listed scope: api/internal/handlers/oidc_config_order_test.go and api/internal/integration/order_integration_test.go. Each change is a one-line constructor call update forced by the new handler signatures. The api/internal/handlers/ directory root was not in the task''s scope list. The manager should confirm the scope list is updated or the edits accepted.'
+    - title: Credentials read 500s under managed grants
+      id: OlOS
+      date: "2026-12-03"
+      tags:
+        - type:bug
+        - priority:high
+        - plan/phase:remote-routes-and-authorize-401
+        - effort:unspecified
+      text: GET /v1/principals/{uuid}/credentials answers 500 (SQLSTATE 42501) under the managed-app grant set. The query selects cred_password, cred_ssh_key and cred_api_key, which are not among the granted tables (users, user_identifiers, credential_kinds, credentials, cred_oidc, party_authn_policies, credential_party_authorizations). The remote restricted-role integration test grants those three SELECTs explicitly via remoteReadExtraTables. The grant-alignment work must either grant these tables to the managed-app role or gate the credentials read.
+    - title: Composition roots need signature regen
+      id: lYZX
+      date: "2026-12-03"
+      tags:
+        - type:bug
+        - plan/phase:remote-routes-and-authorize-401
+        - priority:unspecified
+        - effort:unspecified
+      text: The app-mfmanager and app-mftodo composition roots do not compile until regenerated against the new NewPrincipalsHandler(users, remote) and NewPartiesHandler(profiles, policy, remote) signatures. This is expected by the phase plan and must be handled before the next build of those apps.
+closed: []
