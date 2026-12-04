@@ -2141,7 +2141,13 @@ paths:
         `/auth/callback`): the token response is then for the delegated child
         session, with `aud` the client app's slug and `sid` the child's uuid, and
         a child whose host session is revoked or expired is 401
-        `users.session_revoked`.
+        `users.session_revoked`. An authorize code is bound to the profile the
+        child was gated and observed as at authorize, and the token acts as
+        exactly that profile: when the profile is no longer available to the
+        child or the app's `login` gate no longer admits it, the redemption is
+        401 `users.profile_unavailable` (the lock reason in `details[0].code`),
+        spends the code, and never falls back to another profile. An OIDC
+        sign-in code carries no profile and lands by the landing chain.
       tags: [Auth]
       operationId: handoff
       security: []
@@ -2615,6 +2621,13 @@ paths:
         `users.app_login_not_granted` when the account holds no `login` grant
         on the app; 409 `users.step_up_required` (action) when the app's gate
         needs a fresher authentication.
+
+        The child acts as one profile: the caller's token's acting profile
+        when the app admits it, else the landing chain's choice, else the first
+        available profile. That profile is the one the child is gated and
+        observed as, the one `AuthorizeConfirmation` names, and the one the
+        code is bound to, so the token `POST /v1/auth/handoff` returns acts as
+        it.
       tags: [Session]
       operationId: authorize
       security:

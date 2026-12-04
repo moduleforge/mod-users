@@ -32,6 +32,7 @@ type AuthChallenge struct {
 	FailedAttempts int32              `json:"failed_attempts"`
 	Kind           string             `json:"kind"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ProfileID      pgtype.Int8        `json:"profile_id"`
 }
 
 type AuthSigningKey struct {

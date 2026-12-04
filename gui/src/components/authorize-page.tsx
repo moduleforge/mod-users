@@ -96,6 +96,16 @@ function accountLabel(confirmation: AuthorizeConfirmation): string {
 }
 
 /**
+ * The profile the client app's session will act as, shown beside the email;
+ * null when the account has no email (the profile name is then the account
+ * line) or no profile is available to act as.
+ */
+function actingProfileLabel(confirmation: AuthorizeConfirmation): string | null {
+  const { email, profile } = confirmation.account;
+  return email != null && profile != null ? profile.display_name : null;
+}
+
+/**
  * The authorization host's sign-in page for client apps, mounted at
  * `USERS_GUI_ROUTES.authorize` on the host's own origin. It validates the
  * query, then obtains the host session in order: this tab's own token; a
@@ -106,7 +116,8 @@ function accountLabel(confirmation: AuthorizeConfirmation): string {
  * `redirect_url` the host answers, never to a URL the query supplied.
  *
  * When the host resolves the session from the cookie it first answers a
- * confirmation request; the page shows "Continue as <account> to <app>" and
+ * confirmation request; the page shows "Continue as <account> (<profile>) to
+ * <app>", naming the profile the client app's session will act as, and
  * re-posts with `confirm: true` only after the user agrees.
  *
  * Mounts its own `StepUpDialog`: an authorize call that needs a step-up
@@ -199,7 +210,14 @@ export function AuthorizePage({ query, onCancel }: AuthorizePageProps) {
         body = (
           <>
             <p className="text-sm">
-              Continue as <strong>{accountLabel(phase.confirmation)}</strong> to{' '}
+              Continue as <strong>{accountLabel(phase.confirmation)}</strong>
+              {actingProfileLabel(phase.confirmation) != null && (
+                <>
+                  {' '}
+                  (<strong>{actingProfileLabel(phase.confirmation)}</strong>)
+                </>
+              )}{' '}
+              to{' '}
               <strong>{phase.confirmation.client_app.name}</strong>?
             </p>
             <div className="mt-4 flex flex-wrap gap-2">

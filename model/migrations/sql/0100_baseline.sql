@@ -1236,7 +1236,10 @@ $$;
 --                       the child session, whose app_id is the client app the
 --                       code is bound to, so the table carries no separate
 --                       client column; the 60 s expiry and single-use
---                       consumption are expires_at and consumed_at.
+--                       consumption are expires_at and consumed_at. A
+--                       delegated code also carries profile_id, the profile
+--                       the host token acted as and the confirmation named; the
+--                       redemption acts as that profile or is refused.
 CREATE TABLE mod_users.auth_challenges (
   id              BIGSERIAL PRIMARY KEY,
   uuid            UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
@@ -1250,7 +1253,16 @@ CREATE TABLE mod_users.auth_challenges (
   expires_at      TIMESTAMPTZ NOT NULL,
   failed_attempts INT NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
   kind            TEXT NOT NULL CHECK (kind IN ('email_code', 'verify_identifier', 'password_reset', 'step_up', 'login_handoff')),
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- The profile a delegated login_handoff code acts as when redeemed; NULL for
+  -- an OIDC sign-in code (the redemption lands by the landing chain) and for
+  -- every other kind. ON DELETE CASCADE: a code whose profile is gone must not
+  -- survive with the profile cleared, because a NULL profile redeems through
+  -- the landing chain and could land on a broader profile than the one the
+  -- user confirmed; deleting the row makes the code unknown instead.
+  profile_id      BIGINT REFERENCES public.profiles(entity_id) ON DELETE CASCADE,
+  CONSTRAINT auth_challenges_profile_only_on_handoff
+    CHECK (profile_id IS NULL OR kind = 'login_handoff')
 );
 
 -- Handoff and password-reset exchanges look a challenge up by its code alone.
