@@ -234,15 +234,18 @@ phases:
           slug: refresh-reuse-before-lineage-limit
           title: Run Refresh Reuse Detection Before the Lineage Limit
           path: phase-11-remediation-02/001-refresh-reuse-before-lineage-limit.md
-          done: false
+          done: true
           tier: sonnet-high
+          digest: Refresh now treats a spent token as reuse before the lineage limit, reuses the fetched row, and has an accurate doc comment. The lost-race versus expired distinction now comes from the fetched row's ExpiresAt. A new integration test covers an exhausted lineage with both a replayed and an unspent token.
           findings:
             - fjPj
             - Jg6H
             - CHxT
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-11-001
+            commit:
+                - 8ff11adb
+                - 160e287e
             merge: null
         - number: 2
           slug: explicit-trusted-proxy-topology
