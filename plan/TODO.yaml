@@ -275,7 +275,8 @@ phases:
             - aakW
           git:
             branch: plan/auth-host-hardening-decisions-11-003
-            commit: []
+            commit:
+                - d9b45740
             merge: null
         - number: 4
           slug: static-cors-expose-retry-after
