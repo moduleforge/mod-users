@@ -2731,6 +2731,15 @@ paths:
           description: |
             The host session exceeded `AUTH_AUTHORIZE_RATE_LIMIT` authorize
             calls in the current minute (`error.code: rate_limited`).
+          headers:
+            Retry-After:
+              description: |
+                Whole seconds until the session's window resets, between 1 and
+                60.
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 60
           content:
             application/json:
               schema:
