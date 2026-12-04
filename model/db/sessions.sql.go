@@ -1286,9 +1286,10 @@ WHERE token_hash = $1
 RETURNING id, session_id, replaced_by_id, lineage_uuid, token_hash, used_at, created_at, expires_at
 `
 
-// Atomic rotation step: marks a live, unused token used. No row means the
-// token is already used (reuse), expired, or unknown; the caller then looks it
-// up with GetRefreshTokenByHash to tell the cases apart.
+// Atomic rotation step: marks a live, unused token used. The caller reads the
+// token with GetRefreshTokenByHash first, so no row here means the token
+// expired after that read or a concurrent refresh used it first; the caller
+// tells the two apart from the row it already holds.
 func (q *Queries) UseRefreshToken(ctx context.Context, tokenHash string) (SessionRefreshToken, error) {
 	row := q.db.QueryRow(ctx, useRefreshToken, tokenHash)
 	var i SessionRefreshToken

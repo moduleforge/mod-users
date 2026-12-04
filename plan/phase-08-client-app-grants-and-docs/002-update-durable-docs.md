@@ -42,3 +42,9 @@ architectural_impact: true
 
 - After `README.md` and `docs/architecture/sessions-and-tokens.md`.
 - After the spec, consumer notes, architecture and CORS docs.
+
+## Status
+
+Outcome: succeeded (2026-12-04). Updated `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/architecture/sessions-and-tokens.md`, `docs/mod-users-spec.md`, `docs/consumer-upgrade-notes.md` and `docs/cors.md` to the decided model: the verified client-app grant set and `credential_safe_details`, the unmounted host-only routes, the direct sign-in refusal, authorize `401`/`Retry-After`, handoff single use on every refused redemption (including an unavailable profile; step 4 of the handoff section and the three spec passages), the acting profile, the handoff, token and refresh-failure limits, `AUTH_TRUSTED_PROXIES` and the clientip trust rule, `/64` keying for IPv6, and per-process limiters. The stale spec "Rate limiting and lockout" bullet (line 423) now states what is and is not limited. The stale `UseRefreshToken` comment in `model/queries/sessions.sql` is corrected and `model/db/` regenerated with `sqlc generate` (comment-only diff).
+
+Validation: banned-phrase grep on added lines prints nothing; the plan/phase/task/finding grep prints nothing; the grant-contradiction grep finds only consistent statements; the only new in-document link target (`#delegated-child-sessions`) exists; the substantive diff touches only `README.md`, `AGENTS.md`, `docs/` and the sqlc source and generated files the sqlc comment fix requires.

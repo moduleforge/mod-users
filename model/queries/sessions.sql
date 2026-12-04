@@ -229,9 +229,10 @@ RETURNING *;
 SELECT * FROM mod_users.session_refresh_tokens WHERE token_hash = $1;
 
 -- name: UseRefreshToken :one
--- Atomic rotation step: marks a live, unused token used. No row means the
--- token is already used (reuse), expired, or unknown; the caller then looks it
--- up with GetRefreshTokenByHash to tell the cases apart.
+-- Atomic rotation step: marks a live, unused token used. The caller reads the
+-- token with GetRefreshTokenByHash first, so no row here means the token
+-- expired after that read or a concurrent refresh used it first; the caller
+-- tells the two apart from the row it already holds.
 UPDATE mod_users.session_refresh_tokens
 SET used_at = now()
 WHERE token_hash = $1
