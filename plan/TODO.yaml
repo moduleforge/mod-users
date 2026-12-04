@@ -207,6 +207,7 @@ phases:
           path: phase-10-remediation-01/004-state-handoff-single-use-rule-api-surface.md
           done: false
           tier: sonnet-low
+          digest: Stated the general single-use rule and the profile_unavailable refusal in the handoff OpenAPI description and handler comment; validation clean.
           findings:
             - qJ8t
             - 2LDw
