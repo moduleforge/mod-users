@@ -14,11 +14,13 @@ phases:
           slug: bump-mf-standards-and-mod-core-pins
           title: Bump mf-standards Submodule and mod-core Pin
           path: phase-04-upstream-pins/001-bump-mf-standards-and-mod-core-pins.md
-          done: false
+          done: true
           tier: haiku-med
+          digest: Submodule docs/mf-standards bumped to docs-mf-standards 32a6aa9; mod-core pin bumped to 9d1393f via make pins.update REPOS=mod-core; build.api and make test pass; make pins.check reports mod-core drift from an unpushed local commit in the sibling checkout (manager action).
           git:
-            branch: null
-            commit: []
+            branch: plan/auth-host-hardening-decisions-04-001
+            commit:
+                - 1a9a8cfb
             merge: null
     - number: 5
       slug: remote-routes-and-authorize-401
