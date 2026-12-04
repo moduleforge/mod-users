@@ -73,7 +73,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-06-002
             commit:
                 - 9487b22f
-            merge: null
+            merge: 9770ab0a44dda57d9e827b245885adcbb71a4b49
         - number: 3
           slug: spend-code-on-refused-redemption
           title: Spend the Handoff Code on Every Refused Redemption
