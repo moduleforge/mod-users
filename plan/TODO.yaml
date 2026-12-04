@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 1
-    tasks_added: 2
+    tasks_added: 3
 phases:
     - number: 4
       slug: upstream-pins
@@ -156,7 +156,7 @@ phases:
       title: Remediation Round 1
       kind: remediation
       security_review: required
-      tasks_added: 2
+      tasks_added: 3
       remediates_phase: 6
       tasks:
         - number: 1
@@ -180,6 +180,19 @@ phases:
           tier: sonnet-high
           findings:
             - CLqL
+          git:
+            branch: null
+            commit: []
+            merge: null
+        - number: 3
+          slug: pin-step-up-redemption-spend
+          title: Pin Spend-and-Refuse for the Step-Up Refusal at Handoff Redemption
+          path: phase-10-remediation-01/003-pin-step-up-redemption-spend.md
+          done: false
+          tier: sonnet-med
+          findings:
+            - BAXe
+            - 2uRH
           git:
             branch: null
             commit: []
