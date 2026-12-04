@@ -170,7 +170,7 @@ phases:
             - HGhT
             - wiuc
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-10-001
             commit: []
             merge: null
         - number: 2
