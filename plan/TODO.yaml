@@ -100,6 +100,7 @@ phases:
           path: phase-07-rate-limited-routes/001-authorize-rate-limited-helper.md
           done: false
           tier: sonnet-med
+          digest: The authorize per-session limit now answers through mod-core's RateLimited helper with a producer-clamped Retry-After of 1 to 60 seconds. Limiter and handler tests, the integration assertion and openapi were updated to match.
           git:
             branch: null
             commit: []
