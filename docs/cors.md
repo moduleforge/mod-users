@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-How the mod-users API decides which browser origins may call it cross-origin, the `CORS_ORIGINS` and `DEPLOY_MODE` settings that control it, the dynamic policy for the registered client origins of an authorization host, and what changed for deployments that relied on the old implicit wildcard.
+How the mod-users API decides which browser origins may call it cross-origin, the `CORS_ORIGINS` and `DEPLOY_MODE` settings that control it, the dynamic policy for the registered client origins of an authorization host, and how a deployment with no explicit allow-list behaves.
 
 ## Policy
 
@@ -40,12 +40,12 @@ The host's GUI and API are served from one origin by a front door that routes by
 
 The static policy for an explicit `CORS_ORIGINS` list keeps `Access-Control-Allow-Credentials: true`. The host cookie does not depend on it, and the dynamic client-origin policy never allows credentials.
 
-## Behavior change for existing deployments
+## Deployments without an explicit allow-list
 
-Earlier versions set credentials unconditionally and the underlying CORS library treated an empty origin list as allow-all, so an unset `CORS_ORIGINS` produced `Access-Control-Allow-Origin: *` together with credentials in every `DEPLOY_MODE`.
+Credentials are sent only with an explicit list, and outside `DEPLOY_MODE=local` an unset or empty `CORS_ORIGINS` is never an implicit allow-all.
 
-- A non-local deployment that left `CORS_ORIGINS` unset (relying on that implicit wildcard) now serves no CORS headers, and its browser clients will start failing cross-origin calls. Fix: set `CORS_ORIGINS` to the exact origins of your front ends.
-- A non-local deployment that set `CORS_ORIGINS=*` (or any entry containing `*`) now fails at startup. Replace it with an explicit list.
-- A local-mode deployment is unaffected apart from the wildcard no longer carrying credentials.
+- A non-local deployment with `CORS_ORIGINS` unset serves no CORS headers, so its browser clients' cross-origin calls fail. Set `CORS_ORIGINS` to the exact origins of your front ends.
+- A non-local deployment with `CORS_ORIGINS=*` (or any entry containing `*`) fails at startup. Use an explicit list.
+- A local-mode deployment gets the wildcard without credentials.
 
 Adoption note for flow-accounts and other consuming applications: audit the `CORS_ORIGINS` value in each non-local environment before upgrading.
