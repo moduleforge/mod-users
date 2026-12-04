@@ -149,7 +149,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-08-002
             commit:
                 - 5e126a67
-            merge: null
+            merge: 21e55d4708d9ccd13c69455d2fdce5cec2430752
     - number: 9
       slug: doc-updates
       title: Documentation Updates
