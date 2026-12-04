@@ -186,7 +186,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-10-002
             commit:
                 - dafe127e
-            merge: null
+            merge: 93d218c8c88150b89001db648f8f8ad815d69ca5
         - number: 3
           slug: pin-step-up-redemption-spend
           title: Pin Spend-and-Refuse for the Step-Up Refusal at Handoff Redemption
