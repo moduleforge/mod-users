@@ -46,9 +46,11 @@ func newSessionLimiter(limit int, window time.Duration, capacity int) *sessionLi
 	}
 }
 
-// allow counts one call for key and reports whether it is within the limit.
-// Every call counts, including the ones it refuses.
-func (l *sessionLimiter) allow(key int64) bool {
+// allow counts one call for key and reports whether it is within the limit,
+// together with how long until the key's window resets. The delay is clamped
+// to [1s, window] so it is always a usable Retry-After value. Every call
+// counts, including the ones it refuses.
+func (l *sessionLimiter) allow(key int64) (ok bool, retryAfter time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -70,5 +72,6 @@ func (l *sessionLimiter) allow(key int64) bool {
 		l.entries[key] = l.order.PushBack(w)
 	}
 	w.count++
-	return w.count <= l.limit
+	retryAfter = min(max(w.start.Add(l.window).Sub(now), time.Second), l.window)
+	return w.count <= l.limit, retryAfter
 }

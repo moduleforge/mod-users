@@ -10,6 +10,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -521,7 +522,11 @@ func TestDelegation_AuthorizeIsRateLimitedPerHostSession(t *testing.T) {
 	for i := 0; i < limit; i++ {
 		env.authorize(t, host.access(), authorizeReq("no-such-"+uniq("app"), "s")).wantStatus(t, http.StatusForbidden)
 	}
-	env.authorize(t, host.access(), authorizeReq(c.slug, "s")).wantError(t, http.StatusTooManyRequests, "rate_limited", "")
+	limited := env.authorize(t, host.access(), authorizeReq(c.slug, "s"))
+	limited.wantError(t, http.StatusTooManyRequests, "rate_limited", "")
+	if secs, err := strconv.Atoi(limited.header.Get("Retry-After")); err != nil || secs < 1 || secs > 60 {
+		t.Fatalf("Retry-After = %q, want integer seconds in [1, 60]", limited.header.Get("Retry-After"))
+	}
 	// Another host session keeps its own budget.
 	env.authorize(t, other.access(), authorizeReq(c.slug, "s")).wantStatus(t, http.StatusOK)
 }

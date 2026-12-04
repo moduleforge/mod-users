@@ -26,3 +26,7 @@ Answer authorize's per-session rate-limit refusal through mod-core's reserved co
 
 - [Code survey notes](../notes/code-survey.md#rate-limits-f).
 - [API response design, reserved core codes](../../docs/mf-standards/architecture/api-response-design.md#error-code-vocabulary) — `rate_limited` (after the phase 4 bump).
+
+## Status
+
+Outcome: succeeded (2026-12-03). `make build.api`, `make test`, `make lint` and the integration suites (ephemeral postgres:16, Docker-assigned port) pass. The limiter now reports the time to window reset clamped to [1s, window]; authorize answers over-limit calls through `apiresp.RateLimited`. Affected: `api/internal/service/authorize_limit.go`, `api/internal/service/delegation.go`, `api/internal/handlers/session/authorize.go`, their tests, `api/internal/integration/delegation_integration_test.go`, `api/openapi.yaml`.

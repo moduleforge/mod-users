@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -95,11 +96,12 @@ type Delegation struct {
 
 // AllowAuthorize counts one POST /v1/session/authorize call of the host
 // session and reports whether the session is within AUTH_AUTHORIZE_RATE_LIMIT
-// calls in the current one-minute window. Every call counts, refused ones
-// included.
-func (s *SessionService) AllowAuthorize(sessionID int64) bool {
+// calls in the current one-minute window, with the time until the session's
+// window resets (between one second and the window). Every call counts,
+// refused ones included.
+func (s *SessionService) AllowAuthorize(sessionID int64) (bool, time.Duration) {
 	if s == nil || s.authorizeLimit == nil {
-		return false
+		return false, authorizeWindow
 	}
 	return s.authorizeLimit.allow(sessionID)
 }
