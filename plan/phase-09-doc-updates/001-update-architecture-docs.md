@@ -29,3 +29,13 @@ Review and update mod-users' architecture and spec docs so they reflect the chan
 - No added line names a plan path, phase, task or finding id.
 - Every link and `#anchor` in the changed files resolves.
 - `git diff --stat` (excluding `plan/`) touches only `docs/` outside `docs/mf-standards/`.
+
+## Status
+
+Outcome: succeeded (2026-12-04). `docs/architecture.md`, `docs/mod-users-spec.md` and `docs/architecture/sessions-and-tokens.md` were reviewed against every listed task document.
+
+Changed: architecture.md (Data model `auth_challenges` row; operational requirements failure-mode bullet; the schema-placement sentence; API layer Auth, Session, Principals and Parties rows; host-mode registrar sentence; GUI `AuthorizePage` description; Authentication flow client-app sign-in paragraph; D20 authorize `401`; D25 single use on every refusal), spec (use cases 9, 11 and 19; CORS pointer), cors.md (purpose line and the deployments-without-an-allow-list section), consumer-upgrade-notes.md (OIDC config bullet).
+
+Confirmed correct without edits: architecture.md Data model `SECURITY DEFINER` bullets, D32, D33, D34, D35, D36; spec `auth_challenges` row, authorize, handoff, token, sign-in, principals and parties entries, delegated-sessions, handoff-binding and rate-limiting bullets; sessions-and-tokens.md in full (grants, handoff, host-cookie gate order, delegated children, rate limits, client contract).
+
+Validation: banned-phrase grep on added lines and the plan-reference grep print nothing; link and anchor check of the four changed files finds no broken target (log under `.flow/validation-logs/04-links.log`); the diff outside `plan/` touches only `docs/`.
