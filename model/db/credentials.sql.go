@@ -268,6 +268,22 @@ func (q *Queries) CreateSSHKeyCredential(ctx context.Context, arg CreateSSHKeyCr
 	return i, err
 }
 
+const credentialSafeDetails = `-- name: CredentialSafeDetails :one
+SELECT mod_users.credential_safe_details($1::bigint)::jsonb AS details
+`
+
+// A JSON array of the non-secret per-kind columns of a principal's active
+// passwords, active ssh keys and unrevoked api keys (never a hash), ordered by
+// credential id. It goes through the SECURITY DEFINER function so a restricted
+// application role needs no SELECT on cred_password, cred_ssh_key or
+// cred_api_key.
+func (q *Queries) CredentialSafeDetails(ctx context.Context, principalID int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, credentialSafeDetails, principalID)
+	var details []byte
+	err := row.Scan(&details)
+	return details, err
+}
+
 const getActiveAPIKeyByClientID = `-- name: GetActiveAPIKeyByClientID :one
 SELECT c.id, c.uuid, c.principal_id, c.kind, c.confined_to_party_id, c.default_profile_id, c.expires_at, c.label, c.revoke_reason, c.revoked_at, c.created_at, c.created_by_profile_id, c.last_used_at, k.client_id, k.secret_hash
 FROM mod_users.cred_api_key k
@@ -687,54 +703,6 @@ func (q *Queries) GetPasswordByCredentialID(ctx context.Context, credentialID in
 	return i, err
 }
 
-const listAPIKeysByPrincipal = `-- name: ListAPIKeysByPrincipal :many
-SELECT c.id, c.uuid, c.principal_id, c.kind, c.confined_to_party_id, c.default_profile_id, c.expires_at, c.label, c.revoke_reason, c.revoked_at, c.created_at, c.created_by_profile_id, c.last_used_at, k.client_id
-FROM mod_users.cred_api_key k
-JOIN mod_users.credentials c ON c.id = k.credential_id
-WHERE c.principal_id = $1 AND c.revoked_at IS NULL
-ORDER BY c.id
-`
-
-type ListAPIKeysByPrincipalRow struct {
-	Credential Credential `json:"credential"`
-	ClientID   string     `json:"client_id"`
-}
-
-func (q *Queries) ListAPIKeysByPrincipal(ctx context.Context, principalID int64) ([]ListAPIKeysByPrincipalRow, error) {
-	rows, err := q.db.Query(ctx, listAPIKeysByPrincipal, principalID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAPIKeysByPrincipalRow
-	for rows.Next() {
-		var i ListAPIKeysByPrincipalRow
-		if err := rows.Scan(
-			&i.Credential.ID,
-			&i.Credential.Uuid,
-			&i.Credential.PrincipalID,
-			&i.Credential.Kind,
-			&i.Credential.ConfinedToPartyID,
-			&i.Credential.DefaultProfileID,
-			&i.Credential.ExpiresAt,
-			&i.Credential.Label,
-			&i.Credential.RevokeReason,
-			&i.Credential.RevokedAt,
-			&i.Credential.CreatedAt,
-			&i.Credential.CreatedByProfileID,
-			&i.Credential.LastUsedAt,
-			&i.ClientID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listActiveCredentialsByPrincipal = `-- name: ListActiveCredentialsByPrincipal :many
 SELECT id, uuid, principal_id, kind, confined_to_party_id, default_profile_id, expires_at, label, revoke_reason, revoked_at, created_at, created_by_profile_id, last_used_at FROM mod_users.credentials
 WHERE principal_id = $1
@@ -943,59 +911,6 @@ func (q *Queries) ListCredentialsByPrincipal(ctx context.Context, principalID in
 			&i.CreatedAt,
 			&i.CreatedByProfileID,
 			&i.LastUsedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSSHKeysByPrincipal = `-- name: ListSSHKeysByPrincipal :many
-SELECT c.id, c.uuid, c.principal_id, c.kind, c.confined_to_party_id, c.default_profile_id, c.expires_at, c.label, c.revoke_reason, c.revoked_at, c.created_at, c.created_by_profile_id, c.last_used_at, k.key_type, k.public_key, k.fingerprint_sha256
-FROM mod_users.cred_ssh_key k
-JOIN mod_users.credentials c ON c.id = k.credential_id
-WHERE c.principal_id = $1 AND k.active
-ORDER BY c.id
-`
-
-type ListSSHKeysByPrincipalRow struct {
-	Credential        Credential `json:"credential"`
-	KeyType           string     `json:"key_type"`
-	PublicKey         string     `json:"public_key"`
-	FingerprintSha256 string     `json:"fingerprint_sha256"`
-}
-
-// Active keys only; revoked keys stay in ListCredentialsByPrincipal.
-func (q *Queries) ListSSHKeysByPrincipal(ctx context.Context, principalID int64) ([]ListSSHKeysByPrincipalRow, error) {
-	rows, err := q.db.Query(ctx, listSSHKeysByPrincipal, principalID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSSHKeysByPrincipalRow
-	for rows.Next() {
-		var i ListSSHKeysByPrincipalRow
-		if err := rows.Scan(
-			&i.Credential.ID,
-			&i.Credential.Uuid,
-			&i.Credential.PrincipalID,
-			&i.Credential.Kind,
-			&i.Credential.ConfinedToPartyID,
-			&i.Credential.DefaultProfileID,
-			&i.Credential.ExpiresAt,
-			&i.Credential.Label,
-			&i.Credential.RevokeReason,
-			&i.Credential.RevokedAt,
-			&i.Credential.CreatedAt,
-			&i.Credential.CreatedByProfileID,
-			&i.Credential.LastUsedAt,
-			&i.KeyType,
-			&i.PublicKey,
-			&i.FingerprintSha256,
 		); err != nil {
 			return nil, err
 		}

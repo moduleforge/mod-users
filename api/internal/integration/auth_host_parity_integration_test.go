@@ -30,6 +30,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -42,6 +43,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -52,8 +54,9 @@ import (
 // sqlTrace is a pgx.QueryTracer that records the text of every statement the
 // traced pool runs.
 type sqlTrace struct {
-	mu    sync.Mutex
-	stmts []string
+	mu      sync.Mutex
+	stmts   []string
+	denials []string
 }
 
 func (s *sqlTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
@@ -63,12 +66,30 @@ func (s *sqlTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.Trace
 	return ctx
 }
 
-func (s *sqlTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+// TraceQueryEnd records the message of every statement the database refused
+// with SQLSTATE 42501 (insufficient privilege).
+func (s *sqlTrace) TraceQueryEnd(_ context.Context, _ *pgx.Conn, d pgx.TraceQueryEndData) {
+	var pgErr *pgconn.PgError
+	if errors.As(d.Err, &pgErr) && pgErr.Code == "42501" {
+		s.mu.Lock()
+		s.denials = append(s.denials, pgErr.Message)
+		s.mu.Unlock()
+	}
+}
 
 func (s *sqlTrace) reset() {
 	s.mu.Lock()
 	s.stmts = nil
+	s.denials = nil
 	s.mu.Unlock()
+}
+
+// denied returns the messages of the 42501 refusals recorded since the last
+// reset.
+func (s *sqlTrace) denied() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.denials...)
 }
 
 // distinct returns the distinct statements recorded since the last reset,
@@ -155,11 +176,18 @@ type clientApp struct {
 // client origin at the host.
 func newClientApp(t *testing.T, hostURL string) *clientApp {
 	t.Helper()
+	return newClientAppGrants(t, hostURL, managedAppGrants())
+}
+
+// newClientAppGrants is newClientApp over a restricted role holding exactly
+// the privileges g (plus the public-schema ones every restricted role holds).
+func newClientAppGrants(t *testing.T, hostURL string, g restrictedGrants) *clientApp {
+	t.Helper()
 	slug := uniq("managed-")
 	id := env.seedApp(t, slug, true)
 	cfg := clientAppConfigFor(t, slug, hostURL)
 	tr := &sqlTrace{}
-	pool := newRestrictedAppPoolTraced(t, true, tr)
+	pool := newRestrictedAppPoolGrants(t, g, true, tr)
 	st, err := composeStack(context.Background(), pool, cfg, false, false)
 	if err != nil {
 		t.Fatalf("compose client app: %v", err)
