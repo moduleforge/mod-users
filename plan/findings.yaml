@@ -15,8 +15,8 @@ items:
       tags:
         - type:enhancement
         - plan/phase:rate-limited-routes
-        - priority:unspecified
-        - effort:unspecified
+        - priority:low
+        - effort:small
       text: The registered-client-origin CORS policy (clientOriginCORSOptions in api/internal/server/client_cors.go) exposes Retry-After so a client SPA can read the delay of a 429 rate_limited from POST /v1/auth/token or /v1/auth/handoff. The static CORS policy (corsOptions in api/internal/server/server.go, CORS_ORIGINS) still exposes only X-Request-ID, so a host GUI served from a different origin than the API cannot read Retry-After on those routes (the 429 body and status remain readable). Decide whether to add Retry-After to the static policy's ExposedHeaders.
     - title: SessionService.Refresh consults refreshLinea…
       id: fjPj
