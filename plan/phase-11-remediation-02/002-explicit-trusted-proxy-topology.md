@@ -31,3 +31,8 @@ tier: sonnet-med
 ## References
 
 - Finding `zAeq` in this plan's plan/findings.yaml: `AUTH_TRUSTED_PROXIES` defaults to empty, so per-client-IP limits behind a front proxy key on the proxy address in serverless and k8s deployments, and the shipped manifests give no explicit topology.
+
+## Status
+
+Outcome: succeeded (2026-12-03). config.Load warns (slog.Warn) in serverless and k8s modes when AUTH_TRUSTED_PROXIES is empty; the test `TestLoad_TrustedProxiesWarning` covers it. The k8s configmap carries `AUTH_TRUSTED_PROXIES: ""` with a comment; the Cloud Run manifest carries a commented-out entry. The `.env.example` comment is updated. Validation: manifests parse, `make build.api`, `make test`, `make lint`, and the config integration suite on an ephemeral postgres:16 pass. Optional requirement 4 was not implemented.
+Files: api/internal/config/config.go, api/internal/config/config_test.go, deploy/cloudrun/service.yaml, deploy/k8s/base/configmap.yaml, .env.example.

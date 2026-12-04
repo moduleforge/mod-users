@@ -25,3 +25,8 @@ data:
   # slash or path). Wildcard entries (any "*") are rejected outside local
   # mode; an empty value denies all cross-origin access. See docs/cors.md.
   CORS_ORIGINS: https://app.example.com
+  # Ingress-controller addresses or CIDRs (comma-separated) whose
+  # X-Forwarded-For the per-client-IP limits trust. The operator must supply
+  # them: with no trusted proxy every client appears to come from the ingress
+  # address and the limits act as process-wide buckets.
+  AUTH_TRUSTED_PROXIES: ""

@@ -54,6 +54,13 @@ spec:
             # serverless mode. See docs/cors.md.
             - name: CORS_ORIGINS
               value: https://app.example.com
+            # Front-door proxy addresses or CIDRs (comma-separated) whose
+            # X-Forwarded-For the per-client-IP limits trust. The operator
+            # must supply them: with no trusted proxy every client appears to
+            # come from the proxy address and the limits act as process-wide
+            # buckets. Uncomment and set the value for this deployment.
+            # - name: AUTH_TRUSTED_PROXIES
+            #   value: 10.0.0.0/8
 
             # Secrets — reference Cloud Secret Manager secrets.
             - name: DATABASE_URL
