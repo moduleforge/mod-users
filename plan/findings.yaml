@@ -18,4 +18,13 @@ items:
         - plan/phase:remote-routes-and-authorize-401
         - effort:unspecified
       text: GET /v1/principals/{uuid}/credentials answers 500 (SQLSTATE 42501) under the managed-app grant set. The query selects cred_password, cred_ssh_key and cred_api_key, which are not among the granted tables (users, user_identifiers, credential_kinds, credentials, cred_oidc, party_authn_policies, credential_party_authorizations). The remote restricted-role integration test grants those three SELECTs explicitly via remoteReadExtraTables. The grant-alignment work must either grant these tables to the managed-app role or gate the credentials read.
+    - title: Composition roots need signature regen
+      id: lYZX
+      date: "2026-12-03"
+      tags:
+        - type:bug
+        - plan/phase:remote-routes-and-authorize-401
+        - priority:unspecified
+        - effort:unspecified
+      text: The app-mfmanager and app-mftodo composition roots do not compile until regenerated against the new NewPrincipalsHandler(users, remote) and NewPartiesHandler(profiles, policy, remote) signatures. This is expected by the phase plan and must be handled before the next build of those apps.
 closed: []
