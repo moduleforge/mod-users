@@ -70,7 +70,7 @@ phases:
           tier: opus-med
           digest: ResolveSignInApp refuses registered client apps with 403 forbidden / users.direct_sign_in_not_allowed at password, email-code, guest and register sign-in; createSessionRow is a second check. Security-matrix integration tests updated (client-audience tokens via authorize plus handoff) and a DirectSignIn refusal matrix added. Build, make test, make lint and integration suites on ephemeral postgres:16 passed.
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-06-002
             commit: []
             merge: null
         - number: 3
