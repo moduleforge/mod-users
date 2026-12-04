@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: Resolve already holds a parsed netip.Addr an…
-      id: grrg
-      date: "2026-12-04"
-      tags:
-        - type:optimization
-        - plan/phase:remediation-02
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/clientip/clientip.go
-        lines: 101-115
-        severity: suggestion
-        confidence: medium
-        concerns: efficiency
-        description:
-          Resolve already holds a parsed netip.Addr and stringifies it; LimitKey then re-parses that string (netip.ParseAddr) and re-stringifies the key. This is a small constant-cost redundancy per request on /v1/auth/token and /v1/auth/handoff, with no complexity regression. The handler calls ClientIP then AllowX, so the parse happens once per limiter call (the token path also parses in Resolve). Not a regression against the prior code in any meaningful way.
-        recommendation:
-          Optional: have Resolver.LimitKey derive the key from the netip.Addr directly, without the string round-trip. Not needed at current rates.
     - title: LimitKey is correct for the cases reviewed.…
       id: c7d4
       date: "2026-12-04"
@@ -426,4 +407,9 @@ closed:
       disposition: dismissed
       reason: Reviewer states no change required; manifest value is intentionally explicit plus startup warning, operator-set. Remaining hardening tracked via tBi2.
       ref: tBi2
+      date: "2026-12-04"
+    - id: grrg
+      title: Resolve already holds a parsed netip.Addr an…
+      disposition: dismissed
+      reason: Constant-cost re-parse per request at current rates; reviewer says not needed. Optimization preference only.
       date: "2026-12-04"
