@@ -1,24 +1,5 @@
 version: 2
 items:
-    - title: The shipped k8s configmap sets AUTH_TRUSTED_…
-      id: DN7h
-      date: "2026-12-04"
-      tags:
-        - type:bug
-        - plan/phase:remediation-02
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/config/config.go
-        lines: 208-214
-        severity: suggestion
-        confidence: medium
-        concerns: correctness
-        description:
-          The shipped k8s configmap sets AUTH_TRUSTED_PROXIES to an empty string, so a deployment applying the base manifest unchanged logs the new startup warning on every boot. That matches the intent (explicit topology plus a warning) but means the default manifest is still the unsafe global-bucket configuration until the operator edits it.
-        recommendation:
-          No change required; optionally mention in docs/deploy notes that the manifest value must be set before production use.
     - title: Resolve already holds a parsed netip.Addr an…
       id: grrg
       date: "2026-12-04"
@@ -439,4 +420,10 @@ closed:
       disposition: dismissed
       reason: Duplicate of gskd (app-clock vs DB-clock expiry tie-break); tracked once as a promoted followup, narrow edge, no bypass.
       ref: gskd
+      date: "2026-12-04"
+    - id: DN7h
+      title: The shipped k8s configmap sets AUTH_TRUSTED_…
+      disposition: dismissed
+      reason: Reviewer states no change required; manifest value is intentionally explicit plus startup warning, operator-set. Remaining hardening tracked via tBi2.
+      ref: tBi2
       date: "2026-12-04"
