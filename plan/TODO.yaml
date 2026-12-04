@@ -173,7 +173,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-10-001
             commit:
                 - 396bf5f2
-            merge: null
+            merge: 3b31ddb78ec9a625fde9ec3291fb995bce21ca2d
         - number: 2
           slug: end-direct-sessions-on-origin-registration
           title: End Direct Sessions of an App When It Becomes a Registered Client App
