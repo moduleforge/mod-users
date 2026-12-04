@@ -23,7 +23,9 @@ type loginRequest struct {
 // Login handles POST /v1/auth/login: password sign-in by email. It answers
 // 200 with the token response; access_token is null and selection_required
 // true when the landing chain finds no profile. Every credential failure is
-// 401 users.invalid_credentials.
+// 401 users.invalid_credentials. An app that is a registered client app is
+// 403 `forbidden` users.direct_sign_in_not_allowed, before any password is
+// verified.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if !server.Decode(w, r, &req) {

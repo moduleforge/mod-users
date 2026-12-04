@@ -25,6 +25,17 @@ info:
     `POST /v1/auth/token`, `POST /v1/auth/handoff` and the `/v1/session` routes
     other than authorize cross-origin, without credentials.
 
+    A registered client app signs in only through its authorization host
+    (`POST /v1/session/authorize`, then `POST /v1/auth/handoff`), so its
+    session is always a delegated child of a host session and ends with the
+    host session. A direct sign-in naming it (`app` on `POST /v1/auth/login`,
+    `POST /v1/auth/email-code/verify`, `POST /v1/auth/register` or
+    `POST /v1/auth/anonymous`) is refused with 403 `forbidden`, detail
+    `users.direct_sign_in_not_allowed`, after the request-shape 400s and
+    before any credential is checked, code consumed, user created or mail
+    sent; it creates no session and sets no host cookie. The host's own app
+    and an app with no registered origin stay valid sign-in targets.
+
     ## Error precedence
 
     Routes that mount `RequireAuth` answer in this order: 401 (no live
@@ -206,7 +217,12 @@ components:
           example: email
         code:
           type: string
-          description: Namespaced, module-specific detail code (e.g. `users.email_taken`).
+          description: |
+            Namespaced, module-specific detail code (e.g. `users.email_taken`).
+            Detail codes of a top-level `forbidden` include
+            `users.direct_sign_in_not_allowed` (a direct sign-in naming a
+            registered client app), `users.delegation_not_allowed` and
+            `users.client_not_registered`.
           example: users.email_taken
         message:
           type: string
@@ -464,7 +480,9 @@ components:
           type: string
         app:
           type: string
-          description: The app (uuid) the new session signs in to.
+          description: |
+            The app (slug) the new session signs in to. A registered client app
+            is refused (403 `users.direct_sign_in_not_allowed`).
 
     LoginRequest:
       type: object
@@ -477,7 +495,9 @@ components:
           type: string
         app:
           type: string
-          description: The app (uuid) the session signs in to.
+          description: |
+            The app (slug) the session signs in to. A registered client app is
+            refused (403 `users.direct_sign_in_not_allowed`).
         profile_uuid:
           type: string
           format: uuid
@@ -500,7 +520,9 @@ components:
             `users.invalid_credentials`.
         app:
           type: string
-          description: The app (uuid) the session signs in to.
+          description: |
+            The app (slug) the session signs in to. A registered client app is
+            refused (403 `users.direct_sign_in_not_allowed`).
 
     EmailCodeRequest:
       type: object
@@ -528,7 +550,9 @@ components:
           enum: [login]
         app:
           type: string
-          description: The app (uuid) the session signs in to.
+          description: |
+            The app (slug) the session signs in to. A registered client app is
+            refused (403 `users.direct_sign_in_not_allowed`).
         profile_uuid:
           type: string
           format: uuid
@@ -1864,8 +1888,10 @@ paths:
         Self-registration of a bring-your-own user. In one transaction it creates the user
         with its own person record and personal profile, the primary email identifier
         (unverified), the password credential and the session, then emails a
-        verification code. 403 `users.byo_identity_disabled` when the platform does not
-        allow bring-your-own identities.
+        verification code. 403 `forbidden` with detail
+        `users.direct_sign_in_not_allowed` when `app` names a registered client
+        app (no user is created), then 403 `users.byo_identity_disabled` when the
+        platform does not allow bring-your-own identities.
       tags: [Auth]
       operationId: register
       security: []
@@ -1900,7 +1926,9 @@ paths:
       description: |
         Answers 200 with the token response; `access_token` is null and
         `selection_required` true when the landing chain finds no profile. Every
-        credential failure is 401 `users.invalid_credentials`.
+        credential failure is 401 `users.invalid_credentials`. An `app` that is a
+        registered client app is refused with 403 `forbidden`, detail
+        `users.direct_sign_in_not_allowed`, before the password is checked.
       tags: [Auth]
       operationId: login
       security: []
@@ -1938,7 +1966,9 @@ paths:
         response and the new `device_token`. With a `device_token` it signs that guest
         back in (200, no new device token). Upgrade a guest with `POST /v1/me/upgrade`.
         Both are refused with 403 `users.byo_identity_disabled` when the platform does
-        not allow bring-your-own identities.
+        not allow bring-your-own identities, and with 403 `forbidden`, detail
+        `users.direct_sign_in_not_allowed`, when `app` names a registered client
+        app (no guest is created).
       tags: [Auth]
       operationId: anonymousSignIn
       security: []
@@ -2002,6 +2032,12 @@ paths:
   /v1/auth/email-code/verify:
     post:
       summary: Verify an email code and sign in
+      description: |
+        Answers 200 with the token response. Every failure (an unknown email, a
+        wrong, expired or exhausted code) is 401 `users.invalid_credentials`. An
+        `app` that is a registered client app is refused with 403 `forbidden`,
+        detail `users.direct_sign_in_not_allowed`, before the code is checked, so
+        the code stays usable.
       tags: [Auth]
       operationId: verifyEmailCode
       security: []

@@ -32,9 +32,11 @@ type registerRequest struct {
 // answers 201 with the token response. A verify_identifier code is emailed
 // after commit.
 //
-// Order: 400 for malformed input, then 403 users.byo_identity_disabled when
-// platform_settings.allow_byo_identity is off, then 409
-// users.identifier_taken. NO_OIDC_ACCOUNTS governs OIDC just-in-time accounts
+// Order: 400 for malformed input and an unknown app, then 403 `forbidden`
+// users.direct_sign_in_not_allowed when the app is a registered client app
+// (it signs in through its authorization host), then 403
+// users.byo_identity_disabled when platform_settings.allow_byo_identity is
+// off, then 409 users.identifier_taken. A refused app creates no user. NO_OIDC_ACCOUNTS governs OIDC just-in-time accounts
 // (the OIDC resolver), not local registration.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req registerRequest
@@ -58,7 +60,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	appID, err := h.sessions.ResolveApp(r.Context(), req.App)
+	appID, err := h.sessions.ResolveSignInApp(r.Context(), req.App)
 	if err != nil {
 		writeError(w, r, err)
 		return

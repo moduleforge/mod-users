@@ -275,7 +275,8 @@ type SessionRef struct {
 // Errors: ProfileUnavailable("principal_disabled") for a disabled principal
 // and ProfileUnavailable("not_held") for a principal with no non-ended
 // profile (no session is usable); ErrAppLoginNotGranted when the app is
-// invite-only and admits none of the principal's available profiles. On
+// invite-only and admits none of the principal's available profiles;
+// ErrDirectSignInNotAllowed when the app is a registered client app. On
 // error the caller rolls back, so a failed sign-in writes no observation.
 func (s *SessionService) StartSessionInTx(ctx context.Context, tx pgx.Tx, in StartSessionInput) (TokenResponse, error) {
 	q := s.usersQ(tx)
@@ -356,10 +357,17 @@ func (s *SessionService) CreateSessionInTx(ctx context.Context, tx pgx.Tx, in St
 }
 
 // createSessionRow inserts the session and its factors and sets its acr and
-// amr. A disabled principal is refused before any write.
+// amr. An app that is a registered client app (ErrDirectSignInNotAllowed: its
+// sessions are delegated children, which DelegateInTx creates) and a
+// disabled principal are refused before any write.
 func (s *SessionService) createSessionRow(ctx context.Context, tx pgx.Tx, q usersdb.Querier, in StartSessionInput) (usersdb.Session, error) {
 	if len(in.Factors) == 0 {
 		return usersdb.Session{}, errors.New("sessions: a session needs at least one factor")
+	}
+	if in.AppID > 0 {
+		if err := refuseClientApp(ctx, q, in.AppID); err != nil {
+			return usersdb.Session{}, err
+		}
 	}
 	principal, err := s.coreQuerier(tx).GetPrincipalByEntityID(ctx, in.PrincipalID)
 	if err != nil {

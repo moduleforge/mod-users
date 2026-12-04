@@ -61,7 +61,9 @@ func (h *Handler) EmailCodeRequest(w http.ResponseWriter, r *http.Request) {
 // EmailCodeVerify handles POST /v1/auth/email-code/verify: sign-in with an
 // emailed code. It answers 200 with the token response. Every failure (an
 // unknown email, a wrong, expired or exhausted code) is 401
-// users.invalid_credentials.
+// users.invalid_credentials. An app that is a registered client app is 403
+// `forbidden` users.direct_sign_in_not_allowed, before the code is checked,
+// so the code stays usable.
 func (h *Handler) EmailCodeVerify(w http.ResponseWriter, r *http.Request) {
 	var req emailCodeVerifyBody
 	if !server.Decode(w, r, &req) {

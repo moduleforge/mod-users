@@ -26,9 +26,13 @@ const dummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA
 // costs the same as a wrong secret.
 var dummySecretHash = HashToken("dummy-client-secret")
 
-// ResolveApp maps an app slug to its id. "" is no app (0). An unknown or
-// archived app is an invalid-input error on field "app".
-func (s *SessionService) ResolveApp(ctx context.Context, slug string) (int64, error) {
+// ResolveSignInApp maps the app slug of a direct sign-in (password, email
+// code, guest, registration) to its id. "" is no app (0). An unknown or
+// archived app is an invalid-input error on field "app"; a registered client
+// app (one with a registered client origin) is ErrDirectSignInNotAllowed,
+// because its sessions are delegated children of a host session, created only
+// by authorize and the handoff.
+func (s *SessionService) ResolveSignInApp(ctx context.Context, slug string) (int64, error) {
 	slug = strings.TrimSpace(slug)
 	if slug == "" {
 		return 0, nil
@@ -40,7 +44,24 @@ func (s *SessionService) ResolveApp(ctx context.Context, slug string) (int64, er
 	if err != nil {
 		return 0, fmt.Errorf("sessions: resolve app: %w", err)
 	}
+	if err := refuseClientApp(ctx, s.q, app.ID); err != nil {
+		return 0, err
+	}
 	return app.ID, nil
+}
+
+// refuseClientApp returns ErrDirectSignInNotAllowed when appID has a
+// registered client origin (the test isHostAudienceSession and the CORS
+// allow-list use).
+func refuseClientApp(ctx context.Context, q usersdb.Querier, appID int64) error {
+	origins, err := q.ListAppClientOrigins(ctx, appID)
+	if err != nil {
+		return fmt.Errorf("sessions: list app client origins: %w", err)
+	}
+	if len(origins) > 0 {
+		return ErrDirectSignInNotAllowed
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -61,9 +82,15 @@ type LoginInput struct {
 
 // LoginWithPassword signs in with an email identifier and the password bound
 // to it, and starts a session (StartSessionInTx). Every credential failure
-// is ErrInvalidCredentials and costs one password verification. The
-// credential's last_used_at is touched.
+// is ErrInvalidCredentials and costs one password verification. The app is
+// resolved first (ResolveSignInApp), so an unknown app or a registered client
+// app is refused before any password is verified. The credential's
+// last_used_at is touched.
 func (s *SessionService) LoginWithPassword(ctx context.Context, in LoginInput) (TokenResponse, error) {
+	appID, err := s.ResolveSignInApp(ctx, in.AppSlug)
+	if err != nil {
+		return TokenResponse{}, err
+	}
 	canon := CanonicalizeEmail(in.Email)
 	row, err := s.q.GetActivePasswordLogin(ctx, usersdb.GetActivePasswordLoginParams{
 		Kind: IdentifierKindEmail, ValueCanon: canon,
@@ -82,15 +109,20 @@ func (s *SessionService) LoginWithPassword(ctx context.Context, in LoginInput) (
 	if !ok {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
-	return s.signIn(ctx, row.Credential, in)
+	return s.signIn(ctx, row.Credential, appID, in)
 }
 
 // LoginWithEmailCode signs in with an email identifier and a code previously
 // sent by RequestLoginCode, through the identifier's email_otp credential.
 // Every failure (unknown email, no email_otp credential, wrong or exhausted
 // code) is ErrInvalidCredentials; the code's attempt counter is the
-// ChallengeService's.
+// ChallengeService's. The app is resolved first (ResolveSignInApp), so a
+// refused app leaves the code unconsumed and its attempts uncounted.
 func (s *SessionService) LoginWithEmailCode(ctx context.Context, in LoginInput) (TokenResponse, error) {
+	appID, err := s.ResolveSignInApp(ctx, in.AppSlug)
+	if err != nil {
+		return TokenResponse{}, err
+	}
 	identifier, otp, err := s.emailOTPFor(ctx, CanonicalizeEmail(in.Email))
 	if err != nil {
 		return TokenResponse{}, err
@@ -109,14 +141,19 @@ func (s *SessionService) LoginWithEmailCode(ctx context.Context, in LoginInput) 
 		}
 		return TokenResponse{}, err
 	}
-	return s.signIn(ctx, otp, in)
+	return s.signIn(ctx, otp, appID, in)
 }
 
 // LoginWithDeviceToken signs a guest back in with the device token its anon
 // credential was issued with (POST /v1/auth/anonymous with device_token). The
 // token must belong to an active anon credential registered for deviceID;
-// anything else is ErrInvalidCredentials.
+// anything else is ErrInvalidCredentials. The app is resolved first
+// (ResolveSignInApp), before the token is looked up.
 func (s *SessionService) LoginWithDeviceToken(ctx context.Context, deviceID, token, appSlug string) (TokenResponse, error) {
+	appID, err := s.ResolveSignInApp(ctx, appSlug)
+	if err != nil {
+		return TokenResponse{}, err
+	}
 	row, err := s.q.GetActiveAnonByTokenHash(ctx, HashToken(token))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TokenResponse{}, ErrInvalidCredentials
@@ -127,7 +164,7 @@ func (s *SessionService) LoginWithDeviceToken(ctx context.Context, deviceID, tok
 	if row.DeviceID != strings.TrimSpace(deviceID) {
 		return TokenResponse{}, ErrInvalidCredentials
 	}
-	return s.signIn(ctx, row.Credential, LoginInput{AppSlug: appSlug})
+	return s.signIn(ctx, row.Credential, appID, LoginInput{})
 }
 
 // emailOTPFor returns the email identifier with value canon and its active
@@ -155,14 +192,12 @@ func (s *SessionService) emailOTPFor(ctx context.Context, canon string) (usersdb
 	return identifier, otp.Credential, nil
 }
 
-// signIn starts a session for a verified credential in its own transaction.
-func (s *SessionService) signIn(ctx context.Context, cred usersdb.Credential, in LoginInput) (TokenResponse, error) {
-	appID, err := s.ResolveApp(ctx, in.AppSlug)
-	if err != nil {
-		return TokenResponse{}, err
-	}
+// signIn starts a session for a verified credential in its own transaction,
+// signed in to appID (resolved by ResolveSignInApp before the credential was
+// checked; 0 for none).
+func (s *SessionService) signIn(ctx context.Context, cred usersdb.Credential, appID int64, in LoginInput) (TokenResponse, error) {
 	var resp TokenResponse
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		resp, err = s.StartSessionInTx(ctx, tx, StartSessionInput{
 			PrincipalID:                cred.PrincipalID,
