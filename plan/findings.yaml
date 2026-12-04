@@ -19,25 +19,6 @@ items:
           Defect assessment, not a regression. GET /v1/principals/{uuid}/credentials was already mounted in every mode before this diff; the diff changes only registration (writes unmounted) and adds no change to model/queries or the service. The 42501 arises because the credential detail loading reads cred_password, cred_ssh_key and cred_api_key, which the managed-app grant set (appRoleTables) deliberately omits; the new restricted-role test merely exposed it. Security result: fail-closed (Postgres denies, handler returns a generic 500), no secret exposure and no fail-open; the test grants only SELECT on those three tables to the test role. Caution: the tracked remediation (finding OlOS) offers granting those tables to the managed-app role, which would give a client app role read of credential material tables (hash/key columns) on a shared DB; prefer gating or projecting the credentials read in remote mode or a column-limited grant.
         recommendation:
           Resolve in the grant-alignment work without granting broad SELECT on cred_password to the managed-app role (use column-level grants excluding hash/secret columns, a SECURITY DEFINER view, or serve this read from the host). Treat as pre-existing, not a Phase 5 blocker.
-    - title: Reviewed, no defect. In remote mode only the…
-      id: CKe4
-      date: "2026-12-04"
-      tags:
-        - type:security
-        - plan/phase:remote-routes-and-authorize-401
-        - priority:unspecified
-        - effort:unspecified
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/handlers/parties/handler.go
-        lines: 55-90
-        severity: suggestion
-        confidence: high
-        concerns: security
-        description:
-          Reviewed, no defect. In remote mode only the three GETs (profiles, authn-policy, credential-authorizations) and GET principals routes are mounted; every POST/PUT/PATCH/DELETE of principals, parties and profiles is absent (404/405), and the remaining read routes are mounted identically in both modes with the same middleware (requireOIDCConfirmed, requireAuth) and the same service-layer authorization, so authz parity holds. Enumerated writes in the non-remote branch match the unmounted set exactly. The gate is a nil check on the injected remote host from cfg.Auth.RemoteHost(), set at construction in main.go and module yaml, not a request-controlled value. Note the 405-vs-404 difference on shared paths is a minor route-existence signal only, behind authentication. Out of this diff: writes in other registrars (me, impersonation) were not in scope and not reviewed for remote gating.
-        recommendation:
-          No change required. Composition roots app-mfmanager/app-mftodo must be regenerated (finding lYZX); until then they fail to compile, not an exposure.
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
@@ -112,4 +93,18 @@ closed:
         the fail-closed writeAuthError. NewRequireAuthorizeBearerAuth is the
         only user of this writer, so other routes keep their codes. There is no
         defect to fix, and the security concern is moot.
+      date: "2026-12-04"
+    - id: CKe4
+      title: Reviewed, no defect. In remote mode only the…
+      disposition: dismissed
+      reason: |-
+        Not actionable: this is a reviewed-no-defect note, and the code bears
+        it out. In remote mode (h.remote != nil), RegisterPartyRoutes
+        (api/internal/handlers/parties/handler.go:58-75) mounts only the three
+        GETs. RegisterProfileRoutes mounts nothing, and RegisterPrincipalRoutes
+        (principals/handler.go:51-66) mounts only GET /, GET /{uuid} and GET
+        /{uuid}/credentials. The unmounted writes match the non-remote branch
+        exactly. The 405-vs-404 difference sits behind authentication and is
+        documented in task 001. There is no defect, and the security concern
+        is moot. The composition-root note it mentions is item lYZX.
       date: "2026-12-04"
