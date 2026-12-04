@@ -54,6 +54,363 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: Commit trailer on 2af825f4 is the instructed Sonnet 5.5 line, but the task agent reports the task was actually run by Opus 5.5 and its accurate-trailer attempt was denied by the permission classifier. Manager to decide whether the fixed trailer should name the model that ran the task; no amend was made.
+    - title: DelegateInTx binds the login_handoff challen…
+      id: HGhT
+      date: "2026-12-04"
+      tags:
+        - type:bug
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/delegation.go
+        lines: 204-212
+        severity: minor
+        confidence: medium
+        concerns: correctness
+        description:
+          DelegateInTx binds the login_handoff challenge to a profile only when
+          gateDelegation returns a non-nil actor. gateDelegation returns (nil, nil)
+          when the child has views but none is available and the invite-only
+          all-gate-locked refusal does not apply (for example every profile is
+          suspended, on a cookie-authenticated authorize). The code is then issued
+          with profile_id NULL, and ExchangeHandoff's landHandoff
+          (api/internal/service/session_flows.go lines 505-520) treats a profile-less
+          code as an OIDC code and runs the landing chain for the delegated child. If
+          a profile becomes available within the code's 60 second life, the
+          redeemed child token lands on a profile the user was never shown or
+          confirmed, which is the landing-chain fallback the delegated-handoff rule
+          forbids (the baseline column comment on auth_challenges.profile_id names
+          this exact risk for a NULL profile). api/openapi.yaml (POST
+          /v1/auth/handoff) and docs/architecture/sessions-and-tokens.md also state
+          that only an OIDC sign-in code carries no profile, which is not true for
+          this case. Reachability is narrow (the bearer path almost always yields a
+          profile), hence minor.
+        recommendation:
+          Make a profile-less delegated code never land by the chain: in landHandoff,
+          when profileID == 0 and the session is a delegated child
+          (sess.ParentSessionID.Valid), return ProfileUnavailable("not_held") as a
+          spend-and-refuse refusal (or alternatively refuse the delegation in
+          gateDelegation when no actor exists). Add an integration case: authorize
+          with no available profile, make a profile available, redeem, expect 401
+          users.profile_unavailable and a spent code.
+    - title: The grant-removed redemption steps in TestSe…
+      id: 2uRH
+      date: "2026-12-04"
+      tags:
+        - type:bug
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/integration/auth_host_security_integration_test.go
+        lines: 502-517
+        severity: minor
+        confidence: high
+        concerns: correctness
+        description:
+          The grant-removed redemption steps in TestSecurityMatrix_AccessGate are
+          not vacuous: against the pre-phase ExchangeHandoff the first assertion
+          (401 users.profile_unavailable, detail app_login_not_granted) fails (it
+          answered 403 users.app_login_not_granted) and the retry after restoring
+          the grant would answer 200 because the refusal rolled the consumption back.
+          They do, however, exercise only the ProfileUnavailable refusal of a
+          profile-bound code, which the profile-binding change already committed and
+          which TestDelegationProfile_GateWithdrawnRefusesAndSpendsTheCode also
+          covers, so they do not discriminate the refusal-classification change in
+          ExchangeHandoff. Of the spend-and-refuse paths that change added, only
+          ErrSessionRevoked is pinned (TestSecurityMatrix_Codes revoked parent). The
+          ErrAppLoginNotGranted refusal from the landing-chain path and the app
+          gate's step-up refusal (classified by gateRefusal) have no test, so a
+          regression that returned either one as an internal error (rolling the code
+          back) would pass the suite. The internal-error rollback has no test either
+          (accepted as review-only; on inspection it is correct).
+        recommendation:
+          Add an integration step that drives the step-up refusal on redemption
+          (an invite-only app whose login gate demands a fresher auth_time than the
+          child's, with a profile-bound code) and asserts the action-required error,
+          then wantSpentAndUnminted and a 401 users.invalid_credentials retry. If a
+          profile-less delegated code is kept (see correctness-001), add the same
+          for ErrAppLoginNotGranted on that path; otherwise note it is reachable
+          only by an app-bound OIDC code, which does not exist.
+    - title: The POST /v1/auth/handoff description states…
+      id: 2LDw
+      date: "2026-12-04"
+      tags:
+        - type:documentation
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/openapi.yaml
+        lines: 2172-2186
+        severity: minor
+        confidence: high
+        concerns: documentation
+        description:
+          The POST /v1/auth/handoff description states that a wrong or malformed
+          verifier spends the code and that a profile refusal spends it, but says a
+          child whose host session is revoked or expired is 401
+          users.session_revoked without saying the code is spent, and does not
+          state the general rule ExchangeHandoff now implements: every redemption
+          that reaches a matching code spends it whatever the outcome (dead session
+          or parent, app gate refusal, step-up action, profile refusal, success),
+          except an internal error. A client reading it could expect to retry the
+          same code after a transient session_revoked or step-up answer. The same
+          gap in other durable docs and in the Handoff handler comment
+          (api/internal/handlers/auth/token.go) is already tracked as a
+          documentation followup; api/openapi.yaml is not in that list.
+        recommendation:
+          Add one sentence to the handoff description: "Every redemption that
+          reaches a matching code spends it, whatever the outcome (a wrong
+          verifier, a revoked session or parent, a refused profile or app gate, a
+          step-up demand, or success); only an internal error leaves it usable, and
+          a request with no verifier is refused before the code is read."
+    - title: DelegateInTx binds the handoff to a profile…
+      id: wiuc
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/delegation.go
+        lines: 209-211
+        severity: minor
+        confidence: medium
+        concerns: security
+        description:
+          DelegateInTx binds the handoff to a profile only when gateDelegation
+          returns a non-nil actor; delegationActor returns nil when no profile of
+          the child is available and the invite-only refusal did not fire (for
+          example a non-invite-only app with every profile locked). The code is
+          then issued with profile_id NULL, and landHandoff
+          (api/internal/service/session_flows.go lines 505-520) treats a NULL
+          profile as an OIDC code and runs the full landing chain. A delegated
+          redemption can therefore land on whichever profile becomes available in
+          the 60 s window (one the user never confirmed), or, when the chain finds
+          none, mint a refresh lineage with selection_required for the child. This
+          is the landing-chain fallback the delegated-redemption design rules out;
+          the discriminator "profile_id != 0 means delegated" is weaker than the
+          session's own parent_session_id. Practical impact is limited because the
+          principal is the same and Switch on the child can already move between
+          admitted profiles after redemption.
+        recommendation:
+          Make the delegated case fail closed: in landHandoff, when
+          sess.ParentSessionID.Valid and profileID == 0, return
+          ProfileUnavailable("not_held") as a refusal (code spent) instead of
+          running the landing chain; alternatively have DelegateInTx refuse to
+          issue a code when delegationActor returns nil. Add an integration step
+          that authorizes with every profile unavailable, makes one available, and
+          asserts the redemption is refused.
+    - title: The client-app refusal (refuseClientApp, Err…
+      id: CLqL
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/session_service.go
+        lines: 363-371
+        severity: minor
+        confidence: medium
+        concerns: security
+        description:
+          The client-app refusal (refuseClientApp, ErrDirectSignInNotAllowed) is
+          enforced only when a session is created. A non-delegated session created
+          for an app while that app had no registered client origin keeps its
+          app_id and keeps refreshing (SessionService.Refresh,
+          api/internal/service/session_flows.go line 267, does not re-check), and
+          AppClientOriginService.RegisterOriginInTx
+          (api/internal/service/client_origins.go line 58) does not revoke such
+          sessions when the app becomes a registered client app. Such a session
+          carries the client app's audience, is not a delegated child, and is not
+          ended by a host logout, contrary to the invariant stated on
+          ErrDirectSignInNotAllowed that a client app's sessions are always
+          delegated children of a host session. Reaching it requires an
+          administrator to register an origin for an app that already has direct
+          sessions.
+        recommendation:
+          Either revoke live non-delegated sessions of the app (app_id = app,
+          parent_session_id IS NULL) inside RegisterOriginInTx, or refuse Refresh
+          (ErrSessionRevoked) for a session whose app has a registered client
+          origin and whose parent_session_id is NULL. Add a matrix step: sign in
+          directly to an origin-less app, register an origin, and assert the
+          refresh is refused.
+    - title: ResolveSignInApp calls refuseClientApp (List…
+      id: 8H4G
+      date: "2026-12-04"
+      tags:
+        - type:optimization
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/session_flows.go
+        lines: 46-64
+        severity: minor
+        confidence: medium
+        concerns: efficiency
+        description:
+          ResolveSignInApp calls refuseClientApp (ListAppClientOrigins) and then StartSessionInTx -> createSessionRow (session_service.go ~367) calls refuseClientApp again for the same AppID. Every app-scoped password/email-code/guest sign-in therefore issues the same query twice. Also fetches the full origin list where an EXISTS/LIMIT 1 would do. Warm path, small constants.
+        recommendation:
+          Keep the check in one place (createSessionRow guards all callers; ResolveSignInApp could keep it only for the pre-credential ordering), or add an EXISTS-style query. Acceptable if the double check is deliberate defense in depth.
+    - title: The OIDC handoff section (step 4) still says…
+      id: yLys
+      date: "2026-12-04"
+      tags:
+        - type:conflict
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: docs/architecture/sessions-and-tokens.md
+        lines: 207
+        severity: minor
+        confidence: high
+        concerns: architecture
+        description:
+          The OIDC handoff section (step 4) still says only a wrong or malformed verifier spends the code, so each code admits one verifier attempt. The diff changed ExchangeHandoff so every redemption that reaches a matching code spends it (dead session, app gate refusal, profile_unavailable, step-up), except internal errors. The Creation paragraph at line 242 was updated, but the shared exchange description was not, so the doc contradicts itself and the code.
+        recommendation:
+          Reword step 4 to state the general rule: any refused redemption that reaches a matching code spends it, with internal errors rolling back. Name users.profile_unavailable among the refusals.
+    - title: Decision D25 says a wrong or malformed verif…
+      id: PQsa
+      date: "2026-12-04"
+      tags:
+        - type:conflict
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: docs/architecture.md
+        lines: 338
+        severity: minor
+        confidence: high
+        concerns: architecture
+        description:
+          Decision D25 says a wrong or malformed verifier consumes the code. The recorded decision is now narrower than the implemented one (spend on every refused redemption). It is not reversed, only stale.
+        recommendation:
+          Update D25 to say every refused redemption of a matching code consumes it, and that a delegated code carries its profile (auth_challenges.profile_id) with no landing-chain fallback.
+    - title: Not reachable from README.md via Markdown li…
+      id: dRuJ
+      date: "2026-12-04"
+      tags:
+        - type:documentation
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/server/CLAUDE.md
+        lines: 1
+        severity: minor
+        confidence: medium
+        concerns: documentation
+        description:
+          Not reachable from README.md via Markdown links; no project doc links to it. It is a tool-convention (CLAUDE.md) file, so may be intentionally unlinked.
+        recommendation:
+          Link it from README.md or docs/project-structure.md, or accept as a tool-convention orphan.
+    - title: Links into docs/mf-standards/ (building-appl…
+      id: rIBq
+      date: "2026-12-04"
+      tags:
+        - type:documentation
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: README.md
+        lines: 33, 66
+        severity: minor
+        confidence: medium
+        concerns: documentation
+        description:
+          Links into docs/mf-standards/ (building-applications.md, architecture/auth-host-design.md) do not resolve in this worktree: docs/mf-standards is an uninitialized git submodule (empty directory). The same dangling pattern occurs in AGENTS.md, docs/architecture.md, docs/consumer-upgrade-notes.md, docs/mod-users-spec.md, docs/architecture/sessions-and-tokens.md and model/README.md. Targets are expected to exist once the submodule is initialized.
+        recommendation:
+          Environmental: run git submodule update --init docs/mf-standards. No doc change needed unless the submodule is meant to be absent.
+    - title: Spend-on-refusal is asserted for the verifie…
+      id: BAXe
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/integration/auth_host_security_integration_test.go
+        lines: 502-517
+        severity: suggestion
+        confidence: high
+        concerns: security
+        description:
+          Spend-on-refusal is asserted for the verifier mismatch, the dead parent
+          (ErrSessionRevoked) and the profile-bound refusal (ProfileUnavailable),
+          but not for the two remaining refusal classes in ExchangeHandoff: the
+          landing-chain ErrAppLoginNotGranted (profile-less code on an invite-only
+          app) and the app gate's step-up action routed through gateRefusal. A
+          regression that reclassified isStepUpRequired errors as internal would
+          silently re-enable retries of a refused code. The internal-error rollback
+          path itself has no test (inTx takes a concrete pool); on review it is
+          reachable only after the verifier matched, so it cannot be used by a
+          party without the verifier to un-spend a code.
+        recommendation:
+          Add matrix steps that drive a step-up refusal at redemption (for example
+          a gate demanding a fresher auth_time) and an ErrAppLoginNotGranted
+          refusal on a profile-less code, each followed by wantSpentAndUnminted
+          and a retry expecting 401 users.invalid_credentials. Add a unit test of
+          gateRefusal that a step-up error is a refusal and any other error is
+          internal.
+    - title: The new boundary that registered client apps…
+      id: 3TMR
+      date: "2026-12-04"
+      tags:
+        - type:conflict
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: docs/architecture/sessions-and-tokens.md
+        lines: 240, 296
+        severity: suggestion
+        confidence: medium
+        concerns: architecture
+        description:
+          The new boundary that registered client apps are refused at direct sign-in (403 users.direct_sign_in_not_allowed, checked before credential verification via ResolveSignInApp) is not recorded in the sessions-and-tokens doc. The doc says a client app has no sign-in of its own but does not name the server-side enforcement or its ordering, which keeps email codes unconsumed.
+        recommendation:
+          Add one sentence to the delegated-sessions section naming the refusal, its error code, the client-origin test it uses, and that it precedes credential checks.
+    - title: The auth_challenges row in the data model ta…
+      id: EjBx
+      date: "2026-12-04"
+      tags:
+        - type:conflict
+        - plan/phase:handoff-and-sign-in-hardening
+        - priority:unspecified
+        - effort:unspecified
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: docs/architecture.md
+        lines: 48
+        severity: suggestion
+        confidence: medium
+        concerns: architecture
+        description:
+          The auth_challenges row in the data model table does not mention that login_handoff challenges now carry a nullable profile_id (ON DELETE CASCADE, CHECK limited to login_handoff).
+        recommendation:
+          Add a short mention of profile_id on login_handoff codes to the table row.
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
