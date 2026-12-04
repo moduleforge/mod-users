@@ -1,14 +1,5 @@
 version: 2
 items:
-    - title: WIP commit a4ba8b28 on plan/auth-host-hardeni
-      id: ZhDQ
-      date: "2026-12-04"
-      tags:
-        - type:ambiguity
-        - plan/phase:handoff-and-sign-in-hardening
-        - priority:unspecified
-        - effort:unspecified
-      text: 'WIP commit a4ba8b28 on plan/auth-host-hardening-decisions-06-002 has no Co-Authored-By trailer (required: Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>). Adding it needs a history rewrite, which the task agent may not perform; manager to decide (rewrite, squash on merge, or accept as-is). Final commit 9487b22f carries the correct trailer.'
     - title: Docs omit handoff single-use rule
       id: qJ8t
       date: "2026-12-03"
@@ -492,4 +483,9 @@ closed:
       title: Docs omit client-app sign-in refusal
       disposition: dismissed
       reason: Already planned as 8/002 and 9/001. Task 8/002 requires README "Auth host and client apps" to say that direct sign-in naming a client app is refused. It requires the spec's delegated-sessions bullet and sign-in entries to state "the refusal and its code", and sessions-and-tokens "Client contract" to say client-app sessions come only through authorize and handoff. Task 9/001 reviews docs/architecture.md (Authentication flow) and the spec for "the refusal of direct sign-in for client apps". It also confirms that sessions-and-tokens agrees with them.
+      date: "2026-12-04"
+    - id: ZhDQ
+      title: WIP commit a4ba8b28 on plan/auth-host-hardeni
+      disposition: dismissed
+      reason: 'Not actionable: the manager has accepted it as-is. The WIP commit a4ba8b28 lacks the trailer, and adding one would need a history rewrite. The final commit 9487b22f carries the correct trailer, and the branch is already merged.'
       date: "2026-12-04"
