@@ -9,6 +9,15 @@ items:
         - priority:unspecified
         - effort:unspecified
       text: The per-client-IP limits of POST /v1/auth/handoff and POST /v1/auth/token (service.SessionService.AllowHandoff / AllowToken, keyed by clientip.Resolver.Resolve in api/internal/clientip) key on the exact client address, as the auth host design contract's "Client IP" bullet states. A client holding an IPv6 /64 (the usual end-site allocation) can rotate through addresses and get a fresh budget per address, and can also churn the bounded limiter store (rateLimiterCapacity in api/internal/service/rate_limit.go). Decide whether IPv6 clients should be keyed by their /64 prefix (a contract change in docs/mf-standards architecture/auth-host-design.md first, then clientip or the limiter key). The per-code and per-lineage limits are unaffected.
+    - title: Static CORS does not expose Retry-After
+      id: Xjsw
+      date: "2026-12-03"
+      tags:
+        - type:enhancement
+        - plan/phase:rate-limited-routes
+        - priority:unspecified
+        - effort:unspecified
+      text: The registered-client-origin CORS policy (clientOriginCORSOptions in api/internal/server/client_cors.go) exposes Retry-After so a client SPA can read the delay of a 429 rate_limited from POST /v1/auth/token or /v1/auth/handoff. The static CORS policy (corsOptions in api/internal/server/server.go, CORS_ORIGINS) still exposes only X-Request-ID, so a host GUI served from a different origin than the API cannot read Retry-After on those routes (the 429 body and status remain readable). Decide whether to add Retry-After to the static policy's ExposedHeaders.
 closed:
     - id: Zr6Y
       title: Out-of-scope constructor edits in handlers
