@@ -198,7 +198,8 @@ phases:
             - 2uRH
           git:
             branch: plan/auth-host-hardening-decisions-10-003
-            commit: []
+            commit:
+                - e9e204c1
             merge: null
         - number: 4
           slug: state-handoff-single-use-rule-api-surface
