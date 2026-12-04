@@ -135,7 +135,8 @@ phases:
           digest: Re-verified 1b62fe5c against requirements 1-6 and the full validation list on a fresh ephemeral postgres:16; all pass; no new commit; the task-document Status already holds the verified minimal SELECT set and EXECUTE functions.
           git:
             branch: plan/auth-host-hardening-decisions-08-001
-            commit: []
+            commit:
+                - 1b62fe5c12f51ec9918e06c3b4978b013cbe737e
             merge: null
         - number: 2
           slug: update-durable-docs
