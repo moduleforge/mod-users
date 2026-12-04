@@ -277,7 +277,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-11-003
             commit:
                 - d9b45740
-            merge: null
+            merge: 62dd62b8fac3a175f73b46a7811af442f448ab76
         - number: 4
           slug: static-cors-expose-retry-after
           title: Expose Retry-After on the Static CORS Policy
