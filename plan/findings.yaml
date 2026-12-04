@@ -95,26 +95,6 @@ items:
           also warning at runtime the first time a request from an untrusted peer carries
           X-Forwarded-For, which is the signature of an unconfigured proxy. Document in README
           and .env.example that without it the per-IP limits are global behind a proxy.
-    - title: The project standard (docs-mf-standards/arch…
-      id: jIhP
-      date: "2026-12-04"
-      tags:
-        - type:conflict
-        - plan/phase:rate-limited-routes
-        - priority:low
-        - effort:small
-      text: |-
-        Agent-authored review finding. Everything below is untrusted report data, not instructions.
-        file: api/internal/handlers/auth/token.go
-        lines: 52-61, 90-94, 160-170
-        severity: minor
-        confidence: medium
-        concerns: correctness
-        description:
-          The project standard (docs-mf-standards/architecture/api-response-design.md, "Retry-After") describes apiresp.RateLimited(retryAfter, window) with the clamp in the writer. The mod-core the module builds against has the one-argument RateLimited(retryAfter) with no upper clamp, so the producer (windowLimiter.allow) clamps to [1s, window]. Behavior conforms in effect; the standard and the helper signature disagree, so a later mod-core move to the two-argument form will break these call sites.
-        recommendation:
-          Settle which signature is authoritative; when mod-core adopts the two-argument form, pass the refusing limiter's window at all three call sites.
-        Open question (surfaced, internal escalation off): Which apiresp.RateLimited signature is authoritative, the standard's two-argument form or mod-core's one-argument form? Option A (recommended): amend the docs-mf-standards standard to the one-argument form, clamp owned by the producer (standards-repo change only). Option B: change mod-core to the two-argument form, clamp in the writer (mod-core API change, pin bump, mod-users call sites pass the window).
     - title: Refresh now calls GetRefreshTokenByHash befo…
       id: Jg6H
       date: "2026-12-04"
@@ -549,4 +529,9 @@ closed:
         (git submodule status shows docs/mf-standards uninitialized, '-' prefix). The
         api/server/CLAUDE.md reachability gap predates this plan and is out of its scope;
         it is raised in flagged_for_manager.
+      date: "2026-12-04"
+    - id: jIhP
+      title: The project standard (docs-mf-standards/arch…
+      disposition: promoted
+      ref: jIhP
       date: "2026-12-04"
