@@ -25,3 +25,7 @@ The work targets the plan branch plan/auth-host-hardening-decisions and lands th
 
 - Finding `HGhT` in this plan's plan/findings.yaml: a delegated child with a NULL-profile handoff code reaches the landing chain at redemption.
 - Finding `wiuc` in this plan's plan/findings.yaml: the landing-chain discriminator keys on `profile_id` NULLness rather than on session delegation.
+
+## Status
+
+Succeeded (2026-12-03). `landHandoff` in `api/internal/service/session_flows.go` now refuses a delegated child's profile-less code with `ProfileUnavailable("not_held")` (spend-and-refuse); the landing chain runs only for non-delegated sessions. New subtest in `api/internal/integration/auth_host_security_integration_test.go` (TestSecurityMatrix_Codes) fails pre-fix (200) and passes post-fix. `make build.api`, `make test`, `make lint` and the `./internal/integration/...` suite pass on an ephemeral postgres:16. The profile-less code is produced via the host-cookie authorize path with the personal profile suspended, then reactivated before redemption. `docs/architecture/sessions-and-tokens.md` updated for the same rule.

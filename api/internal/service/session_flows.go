@@ -366,7 +366,7 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 // ExchangeHandoff redeems a login_handoff code (decision U7) once: it
 // consumes the challenge, checks its session is live, mints a refresh lineage
 // for the tab and lands: on the challenge's profile when it carries one
-// (landHandoff), else by the landing chain (the session's factor credential's
+// (landHandoff), else, for a non-delegated session only, by the landing chain (the session's factor credential's
 // default profile, the user's default, the personal profile, the only
 // available profile) with the app's invite-only gate. The `login` observation
 // was written when the session was created (CreateSessionInTx, DelegateInTx).
@@ -395,7 +395,8 @@ func (s *SessionService) revokeForReuse(ctx context.Context, tx pgx.Tx, q usersd
 // missing, malformed or wrong verifier, or a code with no session
 // (indistinguishable); ErrSessionRevoked when the session, or a delegated
 // child's parent, is not live; ProfileUnavailable when the challenge's profile
-// is not available or not admitted by the app gate; ErrAppLoginNotGranted when
+// is not available or not admitted by the app gate, or a delegated child's
+// code carries no profile; ErrAppLoginNotGranted when
 // the app's invite-only gate admits none of the session's profiles; the app
 // gate's step-up action when it demands one.
 func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier string) (TokenResponse, error) {
@@ -477,9 +478,11 @@ func (s *SessionService) ExchangeHandoff(ctx context.Context, code, verifier str
 // the confirmation named) lands on exactly that profile when it is available
 // to the session and admitted by the app gate; otherwise refusal is
 // ProfileUnavailable and nothing else is tried, because a fallback could land
-// on a profile broader than the confirmed one. A code with no profile (an OIDC
-// sign-in) runs the landing chain with the app's invite-only gate, whose
-// refusal is ErrAppLoginNotGranted. A step-up action the app gate demands is a
+// on a profile broader than the confirmed one. A delegated child's code with no
+// profile is refused as ProfileUnavailable("not_held") too: the landing chain
+// never runs for a delegated child. A non-delegated code (an OIDC sign-in) runs
+// the landing chain with the app's invite-only gate, whose refusal is
+// ErrAppLoginNotGranted. A step-up action the app gate demands is a
 // refusal too. err is an internal error only. The caller commits the code's
 // consumption on a non-nil refusal and rolls it back on a non-nil err.
 func (s *SessionService) landHandoff(ctx context.Context, tx pgx.Tx, q usersdb.Querier, sc sessionContext, sess usersdb.Session, user usersdb.User, profileID int64) (landed *ProfileView, views []ProfileView, refusal, err error) {
@@ -501,6 +504,9 @@ func (s *SessionService) landHandoff(ctx context.Context, tx pgx.Tx, q usersdb.Q
 			return nil, views, ProfileUnavailable(reason), nil
 		}
 		return &v, views, nil, nil
+	}
+	if sess.ParentSessionID.Valid {
+		return nil, nil, ProfileUnavailable("not_held"), nil
 	}
 	credDefault, err := factorDefaultProfile(ctx, q, sess.ID)
 	if err != nil {
