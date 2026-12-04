@@ -3,7 +3,7 @@ version: 1
 title: ""
 remediation:
     rounds: 2
-    tasks_added: 4
+    tasks_added: 5
 phases:
     - number: 4
       slug: upstream-pins
@@ -225,5 +225,21 @@ phases:
       slug: remediation-02
       title: Remediation Round 2
       kind: remediation
+      security_review: required
+      tasks_added: 1
       remediates_phase: 7
-      tasks: []
+      tasks:
+        - number: 1
+          slug: refresh-reuse-before-lineage-limit
+          title: Run Refresh Reuse Detection Before the Lineage Limit
+          path: phase-11-remediation-02/001-refresh-reuse-before-lineage-limit.md
+          done: false
+          tier: sonnet-high
+          findings:
+            - fjPj
+            - Jg6H
+            - CHxT
+          git:
+            branch: null
+            commit: []
+            merge: null
