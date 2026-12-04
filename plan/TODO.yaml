@@ -41,7 +41,7 @@ phases:
           tier: sonnet-med
           digest: Authorize bearer verification failures (missing or malformed header, invalid, expired or wrong-audience token, not-live session, unavailable profile) now all answer 401 unauthenticated with no details. Logout and other session routes keep the shared codes. The classification lives in api/internal/auth. Unit and integration tests and the OpenAPI text are updated.
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-05-002
             commit: []
             merge: null
     - number: 6
