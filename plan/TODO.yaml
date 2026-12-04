@@ -124,6 +124,7 @@ phases:
     - number: 8
       slug: client-app-grants-and-docs
       title: Client-App Grants Evidence and Durable Docs
+      diff_base: 3bb4cf1d31b412fa81038081dcc0544079433dc5
       tasks:
         - number: 1
           slug: verify-client-app-table-reads
