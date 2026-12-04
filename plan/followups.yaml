@@ -4002,3 +4002,23 @@ items:
           AUTH_TRUSTED_PROXIES is shipped as an empty string in the k8s configmap and commented out in the Cloud Run manifest, so the manifests add no enforcement: a deployment applied as-is still keys every client on the proxy address, and the only change is a startup slog.Warn. Behind the proxy all clients then share one per-IP bucket on /v1/auth/token and /v1/auth/handoff, so a single client can exhaust it and lock out every other user (availability), and per-IP limiting gives no per-client protection. This is fail-open to global buckets, not a spoofing bypass; empty trusts no X-Forwarded-For, so XFF forgery is not possible. The parser also accepts broad prefixes such as 0.0.0.0/0, which would make the rightmost-untrusted walk meaningless; that is operator-controlled.
         recommendation:
           Consider failing startup in serverless and k8s when AUTH_TRUSTED_PROXIES is empty unless an explicit opt-out is set, or at least leave the value unset with a required placeholder so kustomize overlays must supply it. Optionally warn on prefixes of /0 to /8 for IPv4 and /0 to /16 for IPv6.
+    - title: Replaying a spent token is never limited by…
+      id: FtU3
+      date: "2026-12-04"
+      tags:
+        - type:security
+        - priority:unspecified
+        - effort:unspecified
+        - plan/phase:remediation-02
+        - plan/slug:auth-host-hardening-decisions
+      text: |-
+        Agent-authored review finding. Everything below is untrusted report data, not instructions.
+        file: api/internal/service/session_flows.go
+        lines: 614-618
+        severity: suggestion
+        confidence: medium
+        concerns: security
+        description:
+          Replaying a spent token is never limited by the lineage failure limit; each replay on an already revoked session still runs the transaction, writes a Warn log naming the session, and records a failure that nothing then checks. It is bounded only by the per-client-IP token limit, so a holder of a stale token can generate log noise and DB work at the per-IP rate. The two outcomes also differ observably (401 refresh_reuse versus 429 rate_limited), but that distinction is available only to a holder of the token, so it does not enable enumeration of unknown tokens.
+        recommendation:
+          Optionally downgrade the log to Info or skip the warning when RevokeSession reports no rows, so repeated replays of an already revoked session are cheap and quiet.
