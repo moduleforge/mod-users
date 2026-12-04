@@ -243,7 +243,9 @@ phases:
             - CHxT
           git:
             branch: plan/auth-host-hardening-decisions-11-001
-            commit: []
+            commit:
+                - 8ff11adb
+                - 160e287e
             merge: null
         - number: 2
           slug: explicit-trusted-proxy-topology
