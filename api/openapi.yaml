@@ -2171,8 +2171,12 @@ paths:
         code is bound to that challenge and cannot be redeemed without the
         verifier. A missing `code` or `verifier` is 400; a spent, expired or unknown
         code, or a wrong or malformed verifier, is 401 `users.invalid_credentials`
-        (the causes are indistinguishable). A wrong or malformed verifier spends
-        the code: each code admits one verifier attempt. The same route redeems
+        (the causes are indistinguishable). Every redemption that reaches a
+        matching code spends it, whatever the outcome: a wrong verifier, a revoked
+        session or parent (`users.session_revoked`), a refused profile or app gate
+        (`users.profile_unavailable`), a step-up demand, or success. Only an
+        internal error leaves the code usable. A request with no verifier is
+        refused before the code is read and leaves the code alone. The same route redeems
         the code of `POST /v1/session/authorize` (`#code=` on the client app's
         `/auth/callback`): the token response is then for the delegated child
         session, with `aud` the client app's slug and `sid` the child's uuid, and
