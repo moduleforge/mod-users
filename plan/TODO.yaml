@@ -144,6 +144,7 @@ phases:
           path: phase-08-client-app-grants-and-docs/002-update-durable-docs.md
           done: false
           tier: sonnet-med
+          digest: 'Rewrote durable docs (README.md, AGENTS.md, docs/architecture.md, docs/architecture/sessions-and-tokens.md, docs/mod-users-spec.md, docs/consumer-upgrade-notes.md, docs/cors.md) to the decided model in current tense: verified client-app grant set incl. credential_safe_details; unmounted host-only routes 404/405; direct sign-in refusal; authorize 401 and Retry-After; handoff single use on every refused redemption (sessions-and-tokens step 4, Creation paragraph, three spec passages); acting profile; limits and AUTH_TRUSTED_PROXIES; clientip trust rule; /64 IPv6 keying and exact IPv4/IPv4-mapped keying; per-process limiters; stale spec line 423 fixed; AGENTS.md DEFINER and grant statement fixed; UseRefreshToken comment fixed in model/queries/sessions.sql with sqlc regenerated (comment-only diff, no further diff on re-run).'
           git:
             branch: null
             commit: []
