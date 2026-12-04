@@ -112,6 +112,7 @@ phases:
           path: phase-07-rate-limited-routes/002-handoff-token-rate-limits.md
           done: false
           tier: opus-high
+          digest: Added a client-IP resolver driven by AUTH_TRUSTED_PROXIES and generalized the authorize limiter into a bounded generic fixed-window limiter. Wired per-IP limits on handoff and token, a hashed per-code limit on handoff, and a failures-only per-lineage limit inside Refresh, all answering 429 rate_limited. Only the own-IP refusal carries Retry-After.
           git:
             branch: null
             commit: []
