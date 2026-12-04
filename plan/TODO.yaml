@@ -253,6 +253,7 @@ phases:
           path: phase-11-remediation-02/002-explicit-trusted-proxy-topology.md
           done: false
           tier: sonnet-med
+          digest: Added a startup slog.Warn for serverless and k8s deployments with an empty AUTH_TRUSTED_PROXIES, with table-driven tests. Added explicit manifest entries with operator comments and updated the .env.example note. Optional requirement 4 (once-per-process warning on untrusted-peer X-Forwarded-For) was not implemented; the task marks it optional.
           findings:
             - zAeq
           git:
