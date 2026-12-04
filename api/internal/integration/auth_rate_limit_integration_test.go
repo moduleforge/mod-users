@@ -19,6 +19,7 @@ package integration
 //	per-lineage refresh-failure limit: successes never
 //	  count, a refusal rotates nothing, other lineages and
 //	  unknown tokens are unaffected                          TestRateLimit_RefreshLineageFailures
+//	replay of a spent token on an exhausted lineage is reuse  TestRateLimit_UsedTokenReplayIsReuseOnExhaustedLineage
 
 import (
 	"context"
@@ -213,4 +214,39 @@ SELECT count(*) FROM mod_users.session_refresh_tokens WHERE token_hash = $1 AND 
 	// Another lineage keeps its own budget.
 	b := env.register(t)
 	refresh(t, refreshReq(b.tk)).wantStatus(t, http.StatusOK)
+}
+
+// A spent token replayed after its lineage has exhausted the failure budget is
+// reuse, not a rate limit: the session is revoked and the answer is 401. An
+// unspent, live token of the same lineage is still refused with the limit.
+func TestRateLimit_UsedTokenReplayIsReuseOnExhaustedLineage(t *testing.T) {
+	c := env.seedClient(t, false)
+	h := rateLimitedHost(t, func(a *config.AuthConfig) { a.RefreshFailureLimit = 2 })
+	refresh := func(t *testing.T, body map[string]string) *resp {
+		t.Helper()
+		return corsCall(h, http.MethodPost, "/v1/auth/token", c.origin, "", jsonBody(t, body), fromClient(c.origin, "198.51.100.41"))
+	}
+	a := env.register(t)
+	used := a.tk
+	live := refresh(t, refreshReq(used)).wantStatus(t, http.StatusOK).tok(t)
+
+	// Exhaust the lineage with failed refreshes of the live token.
+	notHeld := uuid.NewString()
+	for i := 0; i < 2; i++ {
+		refresh(t, refreshWith(live.refresh(), notHeld)).
+			wantError(t, http.StatusUnauthorized, "users.profile_unavailable", "not_held")
+	}
+	// The unspent token of the exhausted lineage is limited and stays unrotated.
+	refresh(t, refreshReq(live)).wantRateLimited(t, "unspent token of an exhausted lineage", c.origin, false)
+
+	// The spent token is reuse, whatever the lineage's failure count.
+	refresh(t, refreshReq(used)).wantError(t, http.StatusUnauthorized, "users.refresh_reuse", "")
+	var reason string
+	if err := env.pool.QueryRow(context.Background(),
+		`SELECT revoke_reason FROM mod_users.sessions WHERE uuid = $1::uuid`, used.Session.UUID).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if reason != "refresh_reuse" {
+		t.Errorf("revoke_reason = %q, want refresh_reuse", reason)
+	}
 }
