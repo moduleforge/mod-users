@@ -44,7 +44,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-05-002
             commit:
                 - 93f4edbe
-            merge: null
+            merge: e3ba787f23fad9a663a36dfb222c7abddc901cfe
     - number: 6
       slug: handoff-and-sign-in-hardening
       title: Handoff and Sign-In Hardening
