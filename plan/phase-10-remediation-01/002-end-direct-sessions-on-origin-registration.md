@@ -23,3 +23,9 @@ The work targets the plan branch plan/auth-host-hardening-decisions and lands th
 ## References
 
 - Finding `CLqL` in this plan's plan/findings.yaml: direct sessions of an app survive the app's registration as a client app, leaving a client-audience session outside any host delegation.
+
+## Status
+
+Outcome: succeeded (2026-12-03). `RegisterOriginInTx` revokes the app's live direct sessions (reason `admin`) after a new registration, via the new `RevokeDirectSessionsOfApp` query; a repeated registration changes nothing. The new matrix step in `TestSecurityMatrix_DirectSignIn` passes, and fails without the service change. `make build.api`, `make test`, `make lint` and the `./internal/integration/...` suite pass on an ephemeral postgres:16 container.
+
+Files: `api/internal/service/client_origins.go`, `model/queries/sessions.sql`, `model/db/sessions.sql.go`, `model/db/querier.go`, `api/internal/integration/auth_host_security_integration_test.go`.

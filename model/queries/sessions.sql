@@ -144,6 +144,17 @@ SET revoked_at = now(),
 WHERE parent_session_id = $1 AND revoked_at IS NULL
 RETURNING *;
 
+-- name: RevokeDirectSessionsOfApp :many
+-- Ends the live direct (non-delegated) sessions of an app: the sessions that
+-- carry the app and no parent session. An app that becomes a client app holds
+-- only delegated sessions afterwards. Returns the revoked sessions; repeating
+-- it revokes nothing.
+UPDATE mod_users.sessions
+SET revoked_at = now(),
+    revoke_reason = $2
+WHERE app_id = $1 AND parent_session_id IS NULL AND revoked_at IS NULL
+RETURNING *;
+
 -- name: RevokeSessionsImpersonatingProfile :many
 -- A profile that ended: sessions impersonating it end with 'profile_ended'.
 UPDATE mod_users.sessions

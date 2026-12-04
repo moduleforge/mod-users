@@ -323,6 +323,11 @@ type Querier interface {
 	// parent session in one statement and returns them. Children of any other
 	// parent are untouched.
 	RevokeDelegatedChildren(ctx context.Context, arg RevokeDelegatedChildrenParams) ([]Session, error)
+	// Ends the live direct (non-delegated) sessions of an app: the sessions that
+	// carry the app and no parent session. An app that becomes a client app holds
+	// only delegated sessions afterwards. Returns the revoked sessions; repeating
+	// it revokes nothing.
+	RevokeDirectSessionsOfApp(ctx context.Context, arg RevokeDirectSessionsOfAppParams) ([]Session, error)
 	// Ends the impersonation sessions started from a parent session.
 	RevokeImpersonationChildren(ctx context.Context, arg RevokeImpersonationChildrenParams) ([]Session, error)
 	// Only an unrevoked session is revoked (no row otherwise).
