@@ -558,6 +558,26 @@ func TestSecurityMatrix_AccessGate(t *testing.T) {
 		env.exec(t, "remove grant", `DELETE FROM grants WHERE actor_id = $1 AND target_id = $2`, personal, c.id)
 	})
 
+	t.Run("redemption refused with step-up required spends the code and mints nothing", func(t *testing.T) {
+		env.grantLogin(t, personal, c.id)
+		defer env.exec(t, "remove grant", `DELETE FROM grants WHERE actor_id = $1 AND target_id = $2`, personal, c.id)
+		_, code, _ := env.authorize(t, host.access(), authorizeReq(c.slug, "s")).redirect(t)
+		// The login operation now demands a fresher authentication than the
+		// child session carries.
+		env.setLoginMaxAuthAge(t, "10 minutes")
+		env.exec(t, "age the child's auth_time", `
+UPDATE mod_users.sessions SET auth_time = now() - interval '1 hour'
+ WHERE parent_session_id = (SELECT id FROM mod_users.sessions WHERE uuid = $1::uuid) AND app_id = $2`, host.Session.UUID, c.id)
+		r := env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code))
+		r.wantAction(t, http.StatusConflict, "users.step_up_required")
+		r.wantNoTokens(t, "step-up refusal at redemption")
+		env.wantSpentAndUnminted(t, "step-up refusal at redemption", code)
+		r = env.do(t, http.MethodPost, "/v1/auth/handoff", "", handoffBody(code))
+		r.wantError(t, http.StatusUnauthorized, "users.invalid_credentials", "")
+		r.wantNoTokens(t, "retry after a step-up refusal")
+		env.wantSpentAndUnminted(t, "retry after a step-up refusal", code)
+	})
+
 	t.Run("child requests refused on the next request after the grant is removed", func(t *testing.T) {
 		env.grantLogin(t, personal, c.id)
 		child := env.delegate(t, host.access(), c)
@@ -1196,4 +1216,28 @@ func TestSecurityMatrix_OpenRedirect(t *testing.T) {
 			t.Errorf("redirect origin %q code %q, want %q", origin, code, single.origin)
 		}
 	})
+}
+
+// setLoginMaxAuthAge sets the login operation's max_auth_age and reloads the
+// engine's operation registry, restoring the original value when the test
+// ends.
+func (s *stack) setLoginMaxAuthAge(t *testing.T, maxAuthAge string) {
+	t.Helper()
+	ctx := context.Background()
+	var orig *string
+	if err := s.pool.QueryRow(ctx,
+		`SELECT max_auth_age::text FROM authz_operations WHERE slug = 'login'`).Scan(&orig); err != nil {
+		t.Fatalf("read login policy: %v", err)
+	}
+	apply := func(age *string) {
+		if _, err := s.pool.Exec(ctx,
+			`UPDATE authz_operations SET max_auth_age = $1::interval WHERE slug = 'login'`, age); err != nil {
+			t.Fatalf("set login policy: %v", err)
+		}
+		if err := s.opReg.Reload(ctx, authzdb.New(s.pool)); err != nil {
+			t.Fatalf("reload operation registry: %v", err)
+		}
+	}
+	t.Cleanup(func() { apply(orig) })
+	apply(&maxAuthAge)
 }
