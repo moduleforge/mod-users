@@ -137,7 +137,7 @@ phases:
             branch: plan/auth-host-hardening-decisions-08-001
             commit:
                 - 1b62fe5c12f51ec9918e06c3b4978b013cbe737e
-            merge: null
+            merge: 84deb3399a25114cab08eff5ebc6b3e3584f62c3
         - number: 2
           slug: update-durable-docs
           title: Update Durable Docs for the Decided Model
