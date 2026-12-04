@@ -183,7 +183,7 @@ phases:
           findings:
             - CLqL
           git:
-            branch: null
+            branch: plan/auth-host-hardening-decisions-10-002
             commit: []
             merge: null
         - number: 3
