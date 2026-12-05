@@ -8,7 +8,8 @@ package integration
 // public, SELECT on the public tables, EXECUTE on the definer entry points, and
 // SELECT on a given mod_users table set), against data that makes every query
 // touch its tables: credentials of each kind, an OIDC credential, a party
-// policy and a credential authorization.
+// policy, a credential authorization and a service account holding an API key
+// whose client-credentials token the authenticator verifies.
 //
 // The managed-app grant set (appRoleTables) serves every call. Withholding one
 // member of it breaks exactly the calls in withheldTableBreaks with SQLSTATE
@@ -18,7 +19,10 @@ package integration
 // credential list routes read the per-kind columns of cred_password,
 // cred_ssh_key and cred_api_key through mod_users.credential_safe_details, so
 // the role holds none of those tables; withholding EXECUTE on that function
-// breaks the credential lists.
+// breaks the credential lists. The client-credentials verification runs
+// mod_users.credential_liveness (SECURITY INVOKER), which joins
+// mod_users.credential_kinds for the credential's base ACR, so credential_kinds
+// is part of the minimal set.
 //
 //	every call under the managed-app grant set                      TestClientAppTableReads_MinimalSet / full set
 //	withholding each table breaks its named calls (42501)           TestClientAppTableReads_MinimalSet / without <table>
@@ -42,6 +46,7 @@ import (
 // Names of the calls of the client app surface.
 const (
 	callAuthenticator   = "authenticator (child token)"
+	callClientCredsAuth = "authenticator (client-credentials token)"
 	callHostDiscovery   = "GET /v1/auth/host"
 	callOIDCBoot        = "remote OIDC boot refresh"
 	callMeRead          = "GET /v1/me/"
@@ -56,24 +61,23 @@ const (
 )
 
 // allUsersReads is every call that reads mod_users.users or
-// mod_users.user_identifiers: the authenticator (its principal and profile
-// resolution), /v1/me and every principals and parties read.
+// mod_users.user_identifiers: the authenticator for either token kind (its
+// principal and profile resolution), /v1/me and every principals and parties read.
 var allUsersReads = []string{
-	callAuthenticator, callMeRead, callMeIdentifiers, callMeCredentials, callPrincipalsList,
+	callAuthenticator, callClientCredsAuth, callMeRead, callMeIdentifiers, callMeCredentials, callPrincipalsList,
 	callPrincipalRead, callPrincipalCreds, callPartyProfiles, callPartyPolicy, callPartyAuthorized,
 }
 
 // withheldTableBreaks: for each table of the managed-app grant set, the calls
 // that fail with SQLSTATE 42501 on that table when it alone is withheld.
-// credential_kinds is in the set because the managed-app provisioning grants
-// it, but no call of the mounted surface reads it (only session and credential
-// administration do, and those routes are host-only), so withholding it breaks
-// nothing.
+// credential_kinds is in the set because credential_liveness, which verifies a
+// client-credentials token, joins it for the credential's base ACR; withholding
+// it breaks that verification.
 var withheldTableBreaks = map[string][]string{
 	"users":                           allUsersReads,
 	"user_identifiers":                allUsersReads,
-	"credential_kinds":                nil,
-	"credentials":                     {callMeCredentials, callPrincipalCreds, callPartyAuthorized},
+	"credential_kinds":                {callClientCredsAuth},
+	"credentials":                     {callMeCredentials, callPrincipalCreds, callPartyAuthorized, callClientCredsAuth},
 	"cred_oidc":                       {callMeCredentials, callPrincipalCreds},
 	"party_authn_policies":            {callPartyPolicy},
 	"credential_party_authorizations": {callPartyAuthorized},
@@ -129,6 +133,7 @@ type surface struct {
 	secrets     []string
 	publicKey   string
 	clientID    string
+	serviceAcct serviceAccount
 }
 
 func newSurface(t *testing.T) *surface {
@@ -152,6 +157,7 @@ func newSurface(t *testing.T) *surface {
 	sf.secrets, sf.publicKey, sf.clientID = env.seedSafeCredentialKinds(t, managedID)
 	rdrSecrets, _, _ := env.seedSafeCredentialKinds(t, env.principalID(t, rdr.Email))
 	sf.secrets = append(sf.secrets, rdrSecrets...)
+	sf.serviceAcct = env.seedServiceAccount(t)
 	sf.partyUUID = g.uuid
 	sf.managedUUID = env.entityUUID(t, managedID)
 	return sf
@@ -197,6 +203,23 @@ func (sf *surface) run(t *testing.T, g restrictedGrants) (*clientApp, map[string
 		ao.detail = aerr.Error()
 	}
 	got[callAuthenticator] = ao
+
+	// The authenticator path: a client-credentials token's liveness check. The
+	// service account's API key is exchanged at the host for a token whose
+	// audience is the client app, which the service account's profile may sign in to.
+	env.grantLogin(t, sf.serviceAcct.ProfileID, app.id)
+	ccBody := clientCredentials(sf.serviceAcct)
+	ccBody["app"] = app.slug
+	ccToken := sf.host.call(t, http.MethodPost, "/v1/auth/token", "", ccBody, nil).wantStatus(t, http.StatusOK).tok(t).access()
+	app.trace.reset()
+	ccReq := httptest.NewRequest(http.MethodGet, "/v1/x", nil)
+	ccReq.Header.Set("Authorization", "Bearer "+ccToken)
+	_, ccerr := app.st.authn.Authenticate(ccReq)
+	cco := outcome{ok: ccerr == nil, denied: app.trace.denied()}
+	if ccerr != nil {
+		cco.detail = ccerr.Error()
+	}
+	got[callClientCredsAuth] = cco
 
 	httpCall(callHostDiscovery, "/v1/auth/host", "")
 
