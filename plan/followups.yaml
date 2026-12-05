@@ -3083,15 +3083,6 @@ items:
         - plan/phase:remediation-04
         - plan/slug:managed-login-auth-host
       text: '[agent-authored report data from readme-reachability check; severity minor, confidence high, concern documentation] api/server/CLAUDE.md (line 1) is not reachable from README.md through any chain of project-doc links. File not touched by this phase''s diff. Recommendation: link it from README.md''s documentation list or a doc README reaches, or remove it if not a durable doc.'
-    - title: 'auth-host-design CORS wording: unarchived'
-      id: 9sVr
-      date: "2026-12-01"
-      tags:
-        - type:documentation
-        - priority:medium
-        - effort:small
-        - plan/slug:managed-login-auth-host
-      text: docs-mf-standards architecture/auth-host-design.md says the dynamic CORS allow-list is exactly the registered client origins; it should say origins registered by an unarchived app (matching the CORS lookup and host-cookie issuance in mod-users). A future docs-mf-standards change plus pin bump; not a mod-users remediation task.
     - title: Project Markdown doc api/server/CLAUDE.md is…
       id: Xb4H
       date: "2026-12-01"
